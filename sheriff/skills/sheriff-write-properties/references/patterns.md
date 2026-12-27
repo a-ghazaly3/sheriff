@@ -394,7 +394,7 @@ final class TicketQueueBehaviour extends Behaviour<QueueModel, TicketQueue> {
             precondition: (model) => model.items.isNotEmpty,
             run: (sut, _) => sut.serve(),
             update: (model, _) => model.taken = model.items.removeAt(0),
-            postcondition: (model, _, served) => expect(served, model.taken)),
+            postcondition: (model, sut, _, served) => expect(served, model.taken)),
       ];
 
   @override

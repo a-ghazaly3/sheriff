@@ -149,8 +149,9 @@ Use `stateful` for a class whose methods change its state. Write:
 - one **`action`** per public method that changes state, or that reads it;
 - **`Invariant`s** that compare the SUT with the model after every step.
 
-In a Flutter test file, import Flutter with `hide Action`
-(`import 'package:flutter/material.dart' hide Action;`): it exports its own `Action`.
+In a Flutter test file, import `package:sheriff/flutter.dart` in place of
+`package:sheriff/sheriff.dart`, and name the actions' type `StatefulAction<M, S>`: Flutter
+exports its own `Action`, which `package:sheriff/flutter.dart` leaves out.
 
 ```text
 final class TodoBehaviour extends Behaviour<TodoModel, TodoList> {
@@ -193,8 +194,12 @@ void main() => stateful('TodoList matches its model', TodoBehaviour());
 - Make actions with `action(...)`, never an `Action(...)` constructor: `action` lets Dart infer
   each argument type from `args`.
 - An action without `args` gets `null`: write `(sut, _)`.
-- `postcondition` runs after `update`, so compare `run`'s result with the updated model; to
-  compare with a value the model drops, keep it in the model during `update`.
+- `postcondition: (model, sut, args, result)` runs after `update`, so compare `run`'s result
+  with the updated model; to compare with a value the model drops, keep it in the model during
+  `update`. It also gets the SUT as the step left it: check state there rather than returning
+  it from `run`. Invariants run after it.
+- A behaviour can pass without testing anything, when an action never succeeds. Cover what
+  matters from `run`: `TestCase.current.cover(10, accepted, 'submit accepted')`.
 - `precondition` guards actions that need a non-empty model or pool. Without one, a draw from an
   empty pool throws with the precondition to add.
 - `Settings(maxSteps: 20)` shortens sequences (default 50). Random cases run near `maxSteps`

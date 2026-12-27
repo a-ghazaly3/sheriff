@@ -777,6 +777,7 @@ Future<void> _explicit(_Property property, ResolvedSettings resolved) async {
             shrinks: 0,
             reproduce: null,
             notes: reported.notes.toList(),
+            example: (index: i, count: examples.length),
           ),
         ),
       );

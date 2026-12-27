@@ -159,7 +159,8 @@ typedef ActionSignature = Action<M, S> Function<M, S, A>(
   A Function(TestCase t)? args,
   required FutureOr<Object?> Function(S sut, A args) run,
   FutureOr<void> Function(M model, A args)? update,
-  FutureOr<void> Function(M model, A args, Object? result)? postcondition,
+  FutureOr<void> Function(M model, S sut, A args, Object? result)?
+      postcondition,
 });
 
 /// Pins every signature in spec §2 that package:sheriff exports.
@@ -188,6 +189,8 @@ void exactSignatures() {
   expectType<Phase>(Phase.exhaust.exactType);
 
   // §2.2 TestCase.
+  // 0.3: the running case, for code a property runs without `t`.
+  expectType<TestCase Function()>((() => TestCase.current).exactType);
   final TestCase t = _unreachable();
   expectType<T Function<T>(Generator<T> generator, {String? label})>(
       t.draw.exactType);
@@ -256,6 +259,14 @@ void exactSignatures() {
   expectType<
       Generator<DateTime> Function(
           {DateTime? min, DateTime? max, bool utc})>(dateTimes.exactType);
+  // 0.3: the connect migration's gaps.
+  expectType<
+      Generator<DateTime> Function(
+          {DateTime? min, DateTime? max, bool utc})>(dates.exactType);
+  expectType<Generator<double> Function({int scale, num? min, num? max})>(
+      decimals.exactType);
+  expectType<String>(Alphabet.arabicIndicDigits.exactType);
+  expectType<String>(Alphabet.persianDigits.exactType);
   expectType<Generator<Uint8List> Function({int minLength, int? maxLength})>(
       bytes.exactType);
   expectType<Generator<int> Function({int min, int max})>(runes.exactType);
@@ -615,7 +626,7 @@ final class CounterBehaviourInference extends Behaviour<CounterModel, Counter> {
           expectType<CounterModel>(model.exactType);
           expectType<int>(by.exactType);
           model.value += by;
-        }, postcondition: (model, by, result) {
+        }, postcondition: (model, sut, by, result) {
           expectType<CounterModel>(model.exactType);
           expectType<int>(by.exactType);
           expectType<Object?>(result.exactType);
@@ -710,12 +721,14 @@ final class StoreBehaviour extends Behaviour<StoreModel, Store> {
               return id;
             },
             update: (model, name) => model.count++,
-            postcondition: (model, name, result) => expect(result, isA<int>())),
+            postcondition: (model, sut, name, result) =>
+                expect(result, isA<int>())),
         action('lookup',
             precondition: (_) => !ids.isEmpty,
             args: (t) => t.draw(ids.draw(), label: 'id'),
             run: (sut, id) async => sut.lookup(id),
-            postcondition: (model, id, result) => expect(result, isNotNull)),
+            postcondition: (model, sut, id, result) =>
+                expect(result, isNotNull)),
         action('remove',
             precondition: (_) => !ids.isEmpty,
             args: (t) => t.draw(ids.consume(), label: 'id'),
@@ -740,7 +753,7 @@ final class StoreBehaviour extends Behaviour<StoreModel, Store> {
               await Future<void>.value();
               model.count += 2;
             },
-            postcondition: (model, names, result) async =>
+            postcondition: (model, sut, names, result) async =>
                 expect(result, isNull)),
       ];
 

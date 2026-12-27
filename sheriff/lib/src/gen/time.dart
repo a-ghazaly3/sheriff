@@ -73,6 +73,97 @@ Generator<DateTime> dateTimes({DateTime? min, DateTime? max, bool utc = true}) {
   return _DateTimes(min, max, utc);
 }
 
+/// A generator of calendar days from [min] to [max], both inclusive, each as
+/// the `DateTime` at the start of that day: `DateTime(year, month, day)`, in
+/// local time unless [utc] is `true`.
+///
+/// Where [dateTimes] draws instants, this draws dates, the way an app's date
+/// picker or a "due on" field does. Local midnight is where time-zone bugs
+/// live: in a zone that moves its clocks at midnight, a day starts at 01:00
+/// or has no 00:00, a day can be 23 or 25 hours long, and adding
+/// `Duration(days: 1)` to a local midnight can land on the same day. So the
+/// same seed can pass on a machine in UTC and fail on one in such a zone:
+/// run the tests under a time zone with daylight saving time too, e.g.
+/// `TZ=America/Sao_Paulo dart test`.
+///
+/// Bounds are compared by their calendar date (their year, month and day
+/// fields), whatever their time of day. The defaults are 0001-01-01 and
+/// 9999-12-31. Each field (year, month, day) favours its edges, so random
+/// cases hit month ends, February 29 and the year's first and last days.
+///
+/// - **Shrinks toward** 2000-01-01, or the bound nearest it.
+/// - **Bounds** read like `dates`, or `dates 2024-01-01–2024-12-31` when a
+///   bound is given.
+///
+/// ```dart
+/// final due = t.draw(
+///     dates(min: DateTime(2024), max: DateTime(2026, 12, 31)),
+///     label: 'due');
+/// expect(nextDay(due).difference(due).inHours, inInclusiveRange(23, 25));
+/// ```
+///
+/// Throws an [ArgumentError] when [min] is a later day than [max].
+Generator<DateTime> dates({DateTime? min, DateTime? max, bool utc = false}) {
+  if (min != null && max != null && _day(min).isAfter(_day(max))) {
+    misuse(
+      'dates(min: ${_dayText(min)}, max: ${_dayText(max)}): min is a later '
+          'day than max.',
+      'dates(min: DateTime(${max.year}, ${max.month}, ${max.day}), '
+          'max: DateTime(${min.year}, ${min.month}, ${min.day}))',
+    );
+  }
+  return _Dates(min, max, utc);
+}
+
+/// [d]'s calendar date, as a UTC midnight, to compare days by.
+DateTime _day(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+
+String _dayText(DateTime d) => _day(d).toIso8601String().substring(0, 10);
+
+final class _Dates extends Generator<DateTime> {
+  _Dates(this.min, this.max, this.utc);
+
+  final DateTime? min;
+  final DateTime? max;
+  final bool utc;
+
+  static final _defaultMin = DateTime.utc(1);
+  static final _defaultMax = DateTime.utc(9999, 12, 31);
+
+  @override
+  DateTime generate(TestCase t) {
+    final c = ConcreteTestCase.of(t);
+    final low = min == null ? _defaultMin : _day(min!);
+    final high = max == null ? _defaultMax : _day(max!);
+    final year = _DateTimes._originYear +
+        c.drawInteger(
+          min: low.year - _DateTimes._originYear,
+          max: high.year - _DateTimes._originYear,
+        );
+    var lowTight = year == low.year;
+    var highTight = year == high.year;
+    final month = c.drawInteger(
+      min: lowTight ? low.month : 1,
+      max: highTight ? high.month : 12,
+    );
+    lowTight = lowTight && month == low.month;
+    highTight = highTight && month == high.month;
+    final day = c.drawInteger(
+      min: lowTight ? low.day : 1,
+      max: highTight ? high.day : _DateTimes._daysIn(year, month),
+    );
+    return utc ? DateTime.utc(year, month, day) : DateTime(year, month, day);
+  }
+
+  @override
+  String get bounds {
+    if (min == null && max == null) return 'dates';
+    final low = _dayText(min ?? _defaultMin);
+    final high = _dayText(max ?? _defaultMax);
+    return 'dates $low–$high';
+  }
+}
+
 final class _Durations extends Generator<Duration> implements CountsValues {
   const _Durations(this.min, this.max);
 
