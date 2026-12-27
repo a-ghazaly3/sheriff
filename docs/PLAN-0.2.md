@@ -86,3 +86,7 @@ database. Next: P7 (laws, stateful exhaustive, swarm), then X1.
 **2026-12-26, night:** P7 is in review: `law1`–`law4` and `assume` (A13), stateful exhaustive
 search with states merged by model (A14), and swarm testing (A15). Every name in spec §2 is now
 exported. Left: X1 (Lean proofs, stream C).
+
+**2026-12-27:** v0.2.0 is released, with P1–P7 and the README fixes (#13). `deputy init` pins
+sheriff at `v0.2.0`. P8's migration of the connect Retail suite runs on it, though it is still a
+local branch of the connect repo, and its gaps aren't filed yet. Left: X1 (Lean proofs, stream C).
