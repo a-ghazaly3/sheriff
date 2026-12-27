@@ -208,6 +208,10 @@ List<String> verifyLines(VerifyOutcome outcome, Style style) {
     if (record == null) continue;
     if (t.status == TestStatus.passed && record.wording != null) {
       lines.add('  ${record.wording}');
+      if (record.reach case final reach?) lines.add('  reach: $reach');
+      for (final warning in record.warnings) {
+        lines.add('  ${style.yellow('warning:')} $warning');
+      }
     }
     if (record.healthCheck case final String message) {
       lines.addAll(_indented(message, 2));

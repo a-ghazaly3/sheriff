@@ -13,6 +13,7 @@ import '../api/settings.dart';
 import '../gen/generator.dart';
 import '../gen/misuse.dart';
 import '../random/prng.dart';
+import 'action_tally.dart';
 import 'choice.dart';
 import 'exhaust_values.dart';
 import 'random_values.dart';
@@ -290,7 +291,7 @@ final class ConcreteTestCase implements TestCase {
   final List<({String label, Object? value})> _collected = [];
   final Map<String, bool> _classified = {};
   final Map<String, ({double percent, bool hit})> _covered = {};
-  final Map<String, ({int ran, int disabled})> _actions = {};
+  final Map<String, ActionTally> _actions = {};
   final List<({String label, String hint})> _unbounded = [];
 
   CaseStatus _status = CaseStatus.valid;
@@ -330,19 +331,14 @@ final class ConcreteTestCase implements TestCase {
   Map<String, ({double percent, bool hit})> get covered =>
       UnmodifiableMapView(_covered);
 
-  /// For each stateful action, by name: how many steps of this case ran it,
-  /// and at how many its precondition was false. Empty for other kinds.
-  Map<String, ({int ran, int disabled})> get actions =>
-      UnmodifiableMapView(_actions);
+  /// For each stateful action, by name: what it did in this case. Empty for
+  /// other kinds.
+  Map<String, ActionTally> get actions => UnmodifiableMapView(_actions);
 
-  /// Counts a step of a stateful case at which the action [name] [ran], or
-  /// was disabled by its precondition.
-  void countAction(String name, {required bool ran}) {
-    final before = _actions[name] ?? (ran: 0, disabled: 0);
-    _actions[name] = ran
-        ? (ran: before.ran + 1, disabled: before.disabled)
-        : (ran: before.ran, disabled: before.disabled + 1);
-  }
+  /// The tally of the stateful action [name], made by [create] the first
+  /// time.
+  ActionTally tally(String name, ActionTally Function() create) =>
+      _actions.putIfAbsent(name, create);
 
   /// How the case ended, or [CaseStatus.valid] while it runs.
   CaseStatus get status => _status;

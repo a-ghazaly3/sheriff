@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:deputy/src/verify/diagnostics.dart';
+import 'package:deputy/src/verify/outcome.dart';
 import 'package:deputy/src/verify/record.dart';
+import 'package:deputy/src/verify/report.dart';
 import 'package:deputy/src/verify/test_events.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -256,6 +259,103 @@ void main() {
       expect(record.failure!.steps, isNull);
       expect(record.failure!.shrinks, 3);
       expect(record.failure!.reproduce, isNull);
+    });
+
+    group('what a stateful run reached', () {
+      // A passing stateful record, as sheriff 0.3 prints it.
+      final record = SheriffRecord.tryParse(
+        'SHERIFF/1 ${jsonEncode({
+          'schema': 1,
+          'property': 'transfer',
+          'kind': 'stateful',
+          'status': 'passed',
+          'verdict': 'tested',
+          'wording': 'held on 100 random action sequences of up to 50 steps '
+              '(seed 0000002a).',
+          'statistics': {
+            'collect': <String, Object?>{},
+            'classify': {'big': 0, 'small': 4},
+            'cover': <Object?>[],
+            'actions': {
+              'fill': {'ran': 300, 'enabled': 300, 'disabled': 0},
+              'submit': {
+                'ran': 217,
+                'enabled': 260,
+                'disabled': 40,
+                'outcomes': {'refused': 217},
+              },
+              'reset': {'ran': 0, 'enabled': 0, 'disabled': 0},
+              'undo': {'ran': 0, 'enabled': 3, 'disabled': 500},
+            },
+            'warnings': ["action('undo') never ran, though it was enabled at 3 steps: "
+                'run more cases or steps.', "action('submit') came out 'refused' at all 217 steps that "
+                'ran it. …'],
+          },
+        })}',
+      )!;
+
+      test('lists each action, with its outcomes when it names them', () {
+        expect(
+          record.reach,
+          'fill: ran 300 times; submit: 217 refused; reset: ran 0 times; '
+          'undo: ran 0 times',
+        );
+      });
+
+      test("passes on sheriff's warnings, and flags what stayed at 0", () {
+        expect(record.warnings, [
+          startsWith("action('undo') never ran, though"),
+          startsWith("action('submit') came out 'refused'"),
+          "classify 'big' held in no case.",
+          "action('reset') never ran.",
+        ]);
+      });
+
+      test('goes into verify --json and the report, next to the verdict, '
+          'never into it', () {
+        final test = TestOutcome(
+          id: 1,
+          name: 'transfer',
+          file: 'test/transfer_test.dart',
+          line: 3,
+          status: TestStatus.passed,
+          record: record,
+        );
+        final property =
+            VerifyOutcome.testJson(test)['property']! as Map<String, Object?>;
+        expect(property['wording'], record.wording);
+        expect(property['reach'], record.reach);
+        expect(property['warnings'], record.warnings);
+        expect(property['statistics'], record.statistics);
+
+        final markdown = VerifyReport(
+          files: ['test/transfer_test.dart'],
+          agentRounds: const [],
+          outcome: VerifyOutcome(
+            files: ['test/transfer_test.dart'],
+            status: VerifyStatus.passed,
+            tests: [test],
+          ),
+        ).toMarkdown();
+        expect(
+          markdown,
+          contains(
+            '- transfer (line 3, stateful): tested. ${record.wording}\n'
+            '  - Reach: fill: ran 300 times; submit: 217 refused; '
+            'reset: ran 0 times; undo: ran 0 times\n'
+            "  - Warning: action('undo') never ran",
+          ),
+        );
+      });
+
+      test('is null, with no warnings, for a property other than stateful', () {
+        final plain = SheriffRecord.tryParse(
+          'SHERIFF/1 {"schema":1,"kind":"forAll","status":"passed",'
+          '"statistics":{"collect":{},"classify":{},"cover":[]}}',
+        )!;
+        expect(plain.reach, isNull);
+        expect(plain.warnings, isEmpty);
+      });
     });
 
     test('is null for other printed lines', () {

@@ -131,11 +131,6 @@ void main() {
 
 The `t` a property body gets. sheriff creates it; you only call it.
 
-- `static TestCase get current`: the test case that is running, for code a property runs that
-  isn't handed `t`, such as a stateful action's `run` or `postcondition`, or an invariant. Use it
-  to `note`, `collect`, `classify` or `cover` what the SUT did:
-  `TestCase.current.cover(10, accepted, 'submit accepted')`. Throws a `StateError` outside a
-  property.
 - `T draw<T>(Generator<T> generator, {String? label})`: draws one value. The label names it in
   the report (`xs = [3, 1]`). Unlabelled draws show up as `draw 1`, `draw 2`. Label every draw.
 - `void assume(bool condition)`: rejects the case when `condition` is false. Rejected cases
@@ -473,21 +468,27 @@ checks every invariant after every step. A failure is shrunk to a short sequence
   as a full step, before or after the random ones, and is skipped when its precondition is false.
 - `Harness<S>({required FutureOr<S> Function() create, FutureOr<void> Function(S sut)? dispose})`:
   makes a fresh SUT per case, and disposes of it when the case ends, pass or fail.
-- `Action<M, S> action<M, S, A>(String name, {bool Function(M model)? precondition, A Function(TestCase t)? args, required FutureOr<Object?> Function(S sut, A args) run, FutureOr<void> Function(M model, A args)? update, FutureOr<void> Function(M model, S sut, A args, Object? result)? postcondition})`:
+- `Action<M, S> action<M, S, A>(String name, {bool Function(M model)? precondition, A Function(TestCase t)? args, required FutureOr<Object?> Function(S sut, A args) run, FutureOr<void> Function(M model, A args)? update, FutureOr<void> Function(M model, S sut, A args, Object? result)? postcondition, String Function(M model, S sut, A args, Object? result)? outcome, Map<String, double> cover = const {}})`:
   makes one kind of step. A step checks `precondition` on the model, draws `args` (label each
   draw), runs `run` on the SUT, applies `update` to the model, then checks `postcondition`
   against `run`'s result, the updated model and the SUT as the step left it. Without `args`, the arguments are `null` (write `_`).
+  `outcome` names how the step came out (`'accepted'`, `'refused'`), from the same values as
+  `postcondition`, and `cover` asks for a share of the action's steps, in percent, for each
+  outcome: `cover: {'accepted': 10, 'refused': 10}`. `cover` needs `outcome`.
 - `Action<M, S>`: the type `action` returns. Never construct or extend it. Flutter's
   `widgets.dart` and `material.dart` export an `Action` too: in a Flutter test file, import
   `package:sheriff/flutter.dart` in place of `package:sheriff/sheriff.dart`. It exports
   everything but `Action`, and names that type `StatefulAction<M, S>`.
 - `Invariant<M, S>(String name, FutureOr<void> Function(M model, S sut) check)`: must hold
   after every step; fails by throwing, usually through `expect`.
-- A behaviour can pass without testing anything: when an action never succeeds (every submit is
-  refused), the checks that follow a success never run. Cover it from the action's `run`:
-  `TestCase.current.cover(10, accepted, 'submit accepted')` fails the property when fewer than
-  10% of the sequences had an accepted submit. A verbose run, and the record's
-  `statistics.actions`, say how often each action ran and was disabled.
+- A behaviour can pass without testing anything: when every submit is refused, the checks that
+  follow an accepted one never run. Give every action whose step can go more than one way an
+  `outcome`, and `cover` each outcome: the property then fails with a health check when the run's
+  steps don't reach one. Without `cover`, an action whose every step had the same outcome is a
+  warning in the record (`statistics.warnings`) and in a verbose run. An action in `actions`
+  whose precondition was never true fails a health check too. A verbose run, and the record's
+  `statistics.actions`, say how often each action ran, was enabled, was disabled, and came out
+  each way.
 - `Pool<T>(String name)`: values one action makes for later ones (ids, keys). `add(T value)`
   from `run`; draw with `t.draw(pool.draw(), …)` (the value stays) or `pool.consume()` (it's
   removed); `bool get isEmpty`. A pool is empty at the start of every case, so an action that
@@ -598,10 +599,67 @@ final class RegistryBehaviour extends Behaviour<RegistryModel, Registry> {
       ];
 }
 
+// Outcomes: a form whose submit is accepted or refused. Without cover, a
+// run in which every name was too short would pass without testing an
+// accepted submit.
+final class SignUp {
+  var name = '';
+  final members = <String>[];
+
+  bool submit() {
+    if (!validName(name)) return false;
+    members.add(name);
+    return true;
+  }
+}
+
+bool validName(String name) => name.length >= 2;
+
+final class SignUpModel {
+  var name = '';
+  final members = <String>[];
+}
+
+final class SignUpBehaviour extends Behaviour<SignUpModel, SignUp> {
+  @override
+  Harness<SignUp> get harness => Harness(create: SignUp.new);
+
+  @override
+  SignUpModel initial() => SignUpModel();
+
+  @override
+  List<Action<SignUpModel, SignUp>> get actions => [
+        action('type',
+            args: (t) => t.draw(
+                strings(alphabet: Alphabet.lowercase, maxLength: 4),
+                label: 'name'),
+            run: (sut, name) => sut.name = name,
+            update: (model, name) => model.name = name),
+        action('submit',
+            run: (sut, _) => sut.submit(),
+            update: (model, _) {
+              if (validName(model.name)) model.members.add(model.name);
+            },
+            postcondition: (model, sut, _, accepted) =>
+                expect(accepted, validName(model.name)),
+            // Name how the step came out, and ask for a share of each.
+            outcome: (model, sut, _, accepted) =>
+                accepted == true ? 'accepted' : 'refused',
+            cover: {'accepted': 10, 'refused': 10}),
+      ];
+
+  @override
+  List<Invariant<SignUpModel, SignUp>> get properties => [
+        Invariant('members match the model',
+            (model, sut) => expect(sut.members, model.members)),
+      ];
+}
+
 void main() {
   stateful('a stack matches a list', StackBehaviour());
   stateful('a registry counts what it holds', RegistryBehaviour(),
       settings: const Settings(maxSteps: 20));
+  stateful('sign-up accepts exactly the valid names', SignUpBehaviour());
 }
 ```
 
@@ -623,7 +681,9 @@ You don't catch or throw these yourself.
     it can also say to lower `Settings(maxSteps: …)`.
   - **Coverage not met**: a `t.cover(percent, …)` held in too few cases. Draw more of the cases
     it asks for, for example with `oneOf([generator, generatorWhereItHolds])`, or ask for a
-    lower percentage. Don't remove the `cover`.
+    lower percentage. Don't remove the `cover`. In a `stateful` property, the same check fails
+    when an action's covered outcome came out at too few of its steps, or an action's
+    precondition was never true: add an action that leads there, or raise `maxSteps`.
 
 A misused API throws at once, with the fix as code in the message: a wrong bound, an empty
 `sampled` or `oneOf`, a draw after the case ended, a property declared inside another, a draw

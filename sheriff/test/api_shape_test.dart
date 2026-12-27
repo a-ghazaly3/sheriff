@@ -161,6 +161,8 @@ typedef ActionSignature = Action<M, S> Function<M, S, A>(
   FutureOr<void> Function(M model, A args)? update,
   FutureOr<void> Function(M model, S sut, A args, Object? result)?
       postcondition,
+  String Function(M model, S sut, A args, Object? result)? outcome,
+  Map<String, double> cover,
 });
 
 /// Pins every signature in spec §2 that package:sheriff exports.
@@ -189,8 +191,6 @@ void exactSignatures() {
   expectType<Phase>(Phase.exhaust.exactType);
 
   // §2.2 TestCase.
-  // 0.3: the running case, for code a property runs without `t`.
-  expectType<TestCase Function()>((() => TestCase.current).exactType);
   final TestCase t = _unreachable();
   expectType<T Function<T>(Generator<T> generator, {String? label})>(
       t.draw.exactType);

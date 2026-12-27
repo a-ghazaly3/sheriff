@@ -47,7 +47,14 @@
           "shrinks": 88,
           "reproduce": "sheriff1:AgAAAAICAAAAFAIAAAAUAgAAABQCAAAAFAIAAAAUAgAAABQCAAAAFAIAAAAUAgAAABQCAAAAFAIAAg"
         },
-        "healthCheck": null
+        "healthCheck": null,
+        "reach": null,
+        "warnings": [],
+        "statistics": {
+          "collect": {},
+          "classify": {},
+          "cover": []
+        }
       },
       "error": null
     },
@@ -80,7 +87,14 @@
           "shrinks": 0,
           "reproduce": "sheriff1:AgABAQ"
         },
-        "healthCheck": null
+        "healthCheck": null,
+        "reach": null,
+        "warnings": [],
+        "statistics": {
+          "collect": {},
+          "classify": {},
+          "cover": []
+        }
       },
       "error": null
     },
@@ -117,7 +131,14 @@
           "shrinks": 0,
           "reproduce": "sheriff1:AgAAAAIBAAA"
         },
-        "healthCheck": null
+        "healthCheck": null,
+        "reach": null,
+        "warnings": [],
+        "statistics": {
+          "collect": {},
+          "classify": {},
+          "cover": []
+        }
       },
       "error": null
     },
@@ -154,7 +175,14 @@
           "shrinks": 8,
           "reproduce": "sheriff1:AAIA____________AQ"
         },
-        "healthCheck": null
+        "healthCheck": null,
+        "reach": null,
+        "warnings": [],
+        "statistics": {
+          "collect": {},
+          "classify": {},
+          "cover": []
+        }
       },
       "error": null
     }

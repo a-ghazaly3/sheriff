@@ -280,7 +280,7 @@
     },
     "property": {
       "type": "object",
-      "required": ["description", "kind", "verdict", "wording", "cases", "seed", "failure", "healthCheck"],
+      "required": ["description", "kind", "verdict", "wording", "cases", "seed", "failure", "healthCheck", "reach", "warnings", "statistics"],
       "additionalProperties": false,
       "properties": {
         "description": {
@@ -308,6 +308,19 @@
         "healthCheck": {
           "description": "The health check's message, or null.",
           "type": ["string", "null"]
+        },
+        "reach": {
+          "description": "For a stateful property, what its steps reached: each action's outcomes (`submit: 203 refused, 14 accepted`), or how many steps ran it (`fill: ran 300 times`), joined by `; `. Null for another kind. It goes next to the verdict, never into it.",
+          "type": ["string", "null"]
+        },
+        "warnings": {
+          "description": "What a passing property should still be told: sheriff's `statistics.warnings` (sheriff spec §4.2), then each classify label that held in no case and each action that never ran. Empty when there is nothing.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "statistics": {
+          "description": "The record's `statistics` object as sheriff printed it (sheriff spec §4.2), or null.",
+          "type": ["object", "null"]
         }
       }
     },

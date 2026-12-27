@@ -593,7 +593,9 @@ deputy verify test/sheriff/ --agent claude --rounds 2      # send compile errors
   lists both.
 - **Each test** is listed with its file and line (where the property is
   declared, not inside sheriff), its status, and for a property its verdict
-  and wording, or its counterexample (labels and values, or a stateful
+  and wording (with, for a stateful one, its `reach`: how each action's
+  steps came out, such as `submit: 203 refused, 14 accepted`, and any
+  `warnings`, such as an action that never ran), or its counterexample (labels and values, or a stateful
   property's steps) and reproduce string. A plain `test` is listed too, with
   its error when it fails.
 - **Without `--agent`**, verify calls no agent and needs no git. Errors and
@@ -630,7 +632,7 @@ deputy verify test/sheriff/ --agent claude --rounds 2      # send compile errors
 - **The report.** Every run writes `.dart_tool/deputy/report.md` and
   `report.json` (`deputy.report/1`, with a JSON Schema), also when a guard
   or lock violation ends it: each property per test file with its line,
-  pattern, verdict and wording; each failed property with its
+  pattern, verdict, wording, reach and warnings; each failed property with its
   counterexample (or steps and step failure), seed, lock id and reproduce
   string, for a person to check as a bug in the code or a wrong property;
   other failures; the lock; guard violations; rounds and cost.

@@ -56,8 +56,28 @@ typedef StatefulAction<M, S> = Action<M, S>;
 ///    system under test, failing the way a test does, by throwing. It may be
 ///    `async`. It gets the SUT after the step, so it can check state that
 ///    [run] doesn't return.
+/// 6. [outcome], when given, names how the step came out, such as
+///    `'accepted'` or `'refused'`, from the same values as [postcondition].
+///    sheriff counts each outcome over the run's steps.
 ///
 /// Then every invariant of the behaviour is checked.
+///
+/// A property that passes says nothing about which branches its steps took:
+/// a form whose every submit was refused passes as well as one that accepted
+/// some. Name the outcomes, and [cover] asks for a share of the action's
+/// steps for each, as a percentage. When the run's steps don't reach it, the
+/// property fails with a health check that says how many steps it needs:
+///
+/// ```dart
+/// action('submit',
+///     run: (sut, _) => sut.submit(),
+///     outcome: (model, sut, _, result) =>
+///         sut.state.accepted ? 'accepted' : 'refused',
+///     cover: {'accepted': 5, 'refused': 5})
+/// ```
+///
+/// An action that ran at 10 steps or more, all with the same outcome, is
+/// listed as a warning in the JSON record and in verbose output.
 ///
 /// ```dart
 /// action('push',
@@ -88,6 +108,8 @@ Action<M, S> action<M, S, A>(
   FutureOr<void> Function(M model, A args)? update,
   FutureOr<void> Function(M model, S sut, A args, Object? result)?
       postcondition,
+  String Function(M model, S sut, A args, Object? result)? outcome,
+  Map<String, double> cover = const {},
 }) {
   if (name.trim().isEmpty) {
     misuse(
@@ -95,6 +117,23 @@ Action<M, S> action<M, S, A>(
           'by its action.',
       "action('pop', run: (sut, _) => sut.pop())",
     );
+  }
+  if (cover.isNotEmpty && outcome == null) {
+    misuse(
+      "action('$name') asks to cover outcomes ${cover.keys.join(', ')}, and "
+          'has no outcome to name them. Name each step\'s outcome:',
+      "action('$name', ..., outcome: (model, sut, args, result) => "
+          "result == null ? 'refused' : 'accepted', cover: {...})",
+    );
+  }
+  for (final MapEntry(key: label, value: percent) in cover.entries) {
+    if (label.trim().isEmpty || !(percent > 0 && percent <= 100)) {
+      misuse(
+        "action('$name', cover: {'$label': $percent}): each outcome needs a "
+            'name and a percentage of the steps, above 0 and at most 100.',
+        "action('$name', ..., cover: {'accepted': 5})",
+      );
+    }
   }
   if (args == null && null is! A) {
     misuse(
@@ -110,6 +149,8 @@ Action<M, S> action<M, S, A>(
     run: run,
     update: update,
     postcondition: postcondition,
+    outcome: outcome,
+    cover: cover,
   );
 }
 
@@ -129,11 +170,14 @@ final class ActionImpl<M, S, A> extends Action<M, S> {
     required FutureOr<void> Function(M model, A args)? update,
     required FutureOr<void> Function(M model, S sut, A args, Object? result)?
         postcondition,
+    String Function(M model, S sut, A args, Object? result)? outcome,
+    this.cover = const {},
   })  : _precondition = precondition,
         _args = args,
         _run = run,
         _update = update,
         _postcondition = postcondition,
+        _outcome = outcome,
         super._();
 
   @override
@@ -145,6 +189,14 @@ final class ActionImpl<M, S, A> extends Action<M, S> {
   final FutureOr<void> Function(M model, A args)? _update;
   final FutureOr<void> Function(M model, S sut, A args, Object? result)?
       _postcondition;
+  final String Function(M model, S sut, A args, Object? result)? _outcome;
+
+  /// For each outcome to cover, the percentage of the action's steps that
+  /// need it.
+  final Map<String, double> cover;
+
+  /// Whether the action names its outcome.
+  bool get hasOutcome => _outcome != null;
 
   /// Whether the action may run on [model]: its precondition, or `true`.
   bool enabled(M model) => _precondition?.call(model) ?? true;
@@ -168,6 +220,10 @@ final class ActionImpl<M, S, A> extends Action<M, S> {
     Object? result,
   ) =>
       _postcondition?.call(model, sut, args as A, result);
+
+  /// The step's outcome, or `null` when the action names none.
+  String? outcomeOf(M model, S sut, Object? args, Object? result) =>
+      _outcome?.call(model, sut, args as A, result);
 
   @override
   String toString() => "action('$name')";

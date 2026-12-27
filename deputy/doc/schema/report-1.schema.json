@@ -40,7 +40,7 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": ["name", "line", "pattern", "status", "verdict", "wording"],
+              "required": ["name", "line", "pattern", "status", "verdict", "wording", "reach", "warnings"],
               "additionalProperties": false,
               "properties": {
                 "name": { "type": "string" },
@@ -54,6 +54,15 @@
                 "wording": {
                   "description": "The fixed verdict sentence (spec §4.3), or null when the property didn't pass.",
                   "type": ["string", "null"]
+                },
+                "reach": {
+                  "description": "For a stateful property, what its steps reached, as in deputy.verify/1. Null for another kind.",
+                  "type": ["string", "null"]
+                },
+                "warnings": {
+                  "description": "What the property should still be told, as in deputy.verify/1.",
+                  "type": "array",
+                  "items": { "type": "string" }
                 }
               }
             }

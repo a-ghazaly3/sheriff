@@ -5,6 +5,7 @@ import 'package:test_api/scaffolding.dart' show Timeout, test;
 
 import '../api/property.dart';
 import '../api/settings.dart';
+import '../core/action_tally.dart';
 import '../core/case.dart';
 import '../core/rejection.dart';
 import '../gen/misuse.dart';
@@ -174,6 +175,26 @@ Future<void> _steps(
       ];
   final initialActions = impls(behaviour.initialActions);
   final finalActions = impls(behaviour.finalActions);
+  // Every action gets a tally before the first step, so one that never runs
+  // still shows up, with nothing counted.
+  ActionTally tally(
+    ActionImpl<Object?, Object?, Object?> action, {
+    required bool random,
+  }) =>
+      t.tally(
+        action.name,
+        () => ActionTally(
+          cover: action.cover,
+          random: random,
+          hasOutcome: action.hasOutcome,
+        ),
+      );
+  for (final action in actions) {
+    tally(action, random: true);
+  }
+  for (final action in [...initialActions, ...finalActions]) {
+    tally(action, random: false);
+  }
   final invariants = behaviour.properties;
   for (final pool in behaviour.pools) {
     resetPool(pool, record.scope);
@@ -238,6 +259,12 @@ Future<void> _steps(
       await action.updateModel(model, args);
       record.at(_Phase.postcondition, action.name);
       await action.checkPostcondition(model, sut, args, result);
+      if (action.hasOutcome) {
+        record.at(_Phase.outcome, action.name);
+        final outcome = action.outcomeOf(model, sut, args, result)!;
+        final outcomes = t.actions[action.name]!.outcomes;
+        outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
+      }
       await _checkInvariants(model, sut, invariants, record);
       merge();
     }
@@ -252,12 +279,12 @@ Future<void> _steps(
           ..step = done + 1
           ..at(_Phase.precondition, action.name);
         if (!action.enabled(model)) {
-          t.countAction(action.name, ran: false);
+          t.actions[action.name]!.disabled++;
           continue;
         }
         t.startSpan(stepSpanLabel);
         try {
-          t.countAction(action.name, ran: true);
+          t.actions[action.name]!.ran++;
           done++;
           await perform(action);
         } finally {
@@ -283,7 +310,12 @@ Future<void> _steps(
         record.at(_Phase.between);
         if (!t.drawBoolean(p: 1 - _stopChance)) break;
         for (var i = 0; i < actions.length; i++) {
-          if (!enabled.contains(i)) t.countAction(actions[i].name, ran: false);
+          final counts = t.actions[actions[i].name]!;
+          if (enabled.contains(i)) {
+            counts.enabled++;
+          } else {
+            counts.disabled++;
+          }
         }
 
         final pick = t.drawInteger(
@@ -316,7 +348,7 @@ Future<void> _steps(
           },
         );
         done++;
-        t.countAction(actions[enabled[pick]].name, ran: true);
+        t.actions[actions[enabled[pick]].name]!.ran++;
         await perform(actions[enabled[pick]]);
       } finally {
         if (!t.isFinished) t.stopSpan();
@@ -394,6 +426,7 @@ enum _Phase {
   run,
   update,
   postcondition,
+  outcome,
   invariant,
   dispose,
 }
@@ -433,6 +466,7 @@ final class _CaseRecord {
       _Phase.run => '$name threw$at',
       _Phase.update => 'update of $name threw$at',
       _Phase.postcondition => 'postcondition of $name failed$at',
+      _Phase.outcome => 'outcome of $name threw$at',
       _Phase.invariant => step == 0
           ? "invariant '$name' failed before any step"
           : "invariant '$name' failed after step $step",

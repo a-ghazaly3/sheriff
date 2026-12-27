@@ -320,17 +320,43 @@
           "additionalProperties": { "type": "number" }
         },
         "actions": {
-          "description": "A stateful property's actions, by name: how many steps of the valid cases ran each one, and at how many its precondition was false (0.3). Present only for a stateful property.",
+          "description": "A stateful property's actions, by name, over the valid cases (0.3): the steps that ran each one, the random steps at which its precondition was true, and the steps at which it was false. With `outcome:`, how many steps came out each way, and with `cover:`, whether each covered outcome came out at enough steps. Present only for a stateful property.",
           "type": "object",
           "additionalProperties": {
             "type": "object",
-            "required": ["ran", "disabled"],
+            "required": ["ran", "enabled", "disabled"],
             "additionalProperties": false,
             "properties": {
               "ran": { "$ref": "#/$defs/count" },
-              "disabled": { "$ref": "#/$defs/count" }
+              "enabled": { "$ref": "#/$defs/count" },
+              "disabled": { "$ref": "#/$defs/count" },
+              "outcomes": {
+                "description": "For each outcome the action's `outcome:` named, at how many steps. A covered outcome that never came out is listed at 0.",
+                "type": "object",
+                "additionalProperties": { "$ref": "#/$defs/count" }
+              },
+              "cover": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["outcome", "percent", "steps", "met"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "outcome": { "type": "string" },
+                    "percent": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
+                    "steps": { "$ref": "#/$defs/count" },
+                    "met": { "type": "boolean" }
+                  }
+                }
+              }
             }
           }
+        },
+        "warnings": {
+          "description": "What a passing stateful run should still be told (0.3): an action that was enabled but never ran, or one whose every step had the same outcome. Present only when there is one.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
         }
       }
     }

@@ -1,5 +1,5 @@
-// What the connect migration (P8) found missing: TestCase.current, how often
-// each stateful action ran, the failing explicit example in the record, and
+// What the connect migration (P8) found missing: how often each stateful
+// action ran and how its steps came out, the failing explicit example in the record, and
 // generators for money, calendar days and non-ASCII digits.
 @TestOn('vm')
 library;
@@ -23,55 +23,138 @@ final _schema = JsonSchema.create(
 const _json = SheriffOverrides(reportJson: true);
 
 void main() {
-  group('TestCase.current', () {
-    test('is the running case, inside the body and what it calls', () async {
-      final seen = <bool>[];
-      await runProperty(
-        description: 'p',
-        declarer: 'property',
-        settings: const Settings(seed: 1, runs: 3),
-        overrides: const SheriffOverrides(),
-        body: (t) async {
-          await Future<void>.value();
-          seen.add(identical(TestCase.current, t));
-        },
-      );
-      expect(seen, [true, true, true]);
-    });
-
-    test('throws a StateError outside a property', () {
-      expect(
-        () => TestCase.current,
-        throwsA(isA<StateError>().having(
-          (e) => e.message,
-          'message',
-          contains('TestCase.current was called outside a property'),
-        )),
-      );
-    });
-
+  group('outcomes', () {
     test(
-        'lets an action cover what its run did, so a stateful property '
-        'whose action never succeeds fails', () async {
+        'a covered outcome that never comes out fails the run with a health '
+        'check', () async {
       await expectLater(
         runStateful(
           description: 'submit',
-          behaviour: _Submit(accepts: false),
+          behaviour: _Submit(accepts: false, cover: {'accepted': 5}),
           settings: const Settings(seed: 1, runs: 50),
           overrides: const SheriffOverrides(),
         ),
         throwsA(isA<HealthCheckFailure>().having(
           (e) => e.message,
           'message',
-          contains("t.cover(10, ..., 'submit accepted') held in 0 of 50"),
+          allOf(
+            matches(RegExp(r"^action\('submit'\) came out 'accepted' at 0 "
+                r"of [\d,]+ steps, and needs [\d,]+ \(cover: "
+                r"\{'accepted': 5\}\)\.\n")),
+            contains("action('prepare', run: (sut, _) => ..."),
+          ),
         )),
       );
       await runStateful(
         description: 'submit',
-        behaviour: _Submit(accepts: true),
+        behaviour: _Submit(accepts: true, cover: {'accepted': 5}),
         settings: const Settings(seed: 1, runs: 50),
         overrides: const SheriffOverrides(),
       );
+    });
+
+    test('the record counts each outcome and each cover', () async {
+      final record = await _record(() => runStateful(
+            description: 'submit',
+            behaviour: _Submit(accepts: true, cover: {'accepted': 5}),
+            settings: const Settings(seed: 1, runs: 20, maxSteps: 10),
+            overrides: _json,
+          ));
+      _expectValid(record);
+      final submit =
+          ((record['statistics']! as Map)['actions']! as Map)['submit']! as Map;
+      final ran = submit['ran']! as int;
+      expect(submit['outcomes'], {'accepted': ran});
+      expect(submit['cover'], [
+        {'outcome': 'accepted', 'percent': 5, 'steps': ran, 'met': true},
+      ]);
+    });
+
+    test(
+        'an action whose every step had one outcome is a warning in the '
+        'record and the verbose output, and the property passes', () async {
+      final record = await _record(() => runStateful(
+            description: 'submit',
+            behaviour: _Submit(accepts: false, outcome: true),
+            settings: const Settings(seed: 1, runs: 20, maxSteps: 10),
+            overrides: _json,
+          ));
+      _expectValid(record);
+      expect(record['status'], 'passed');
+      final statistics = record['statistics']! as Map;
+      final submit = (statistics['actions']! as Map)['submit']! as Map;
+      expect(submit['outcomes'], {'refused': submit['ran']});
+      expect(statistics['warnings'], [
+        matches(RegExp(r"^action\('submit'\) came out 'refused' at all "
+            r'[\d,]+ steps that ran it\. If it can come out another way')),
+      ]);
+
+      final lines = await _lines(() => runStateful(
+            description: 'submit',
+            behaviour: _Submit(accepts: false, outcome: true),
+            settings: const Settings(
+              seed: 1,
+              runs: 20,
+              maxSteps: 10,
+              verbosity: Verbosity.verbose,
+            ),
+            overrides: const SheriffOverrides(),
+          ));
+      expect(
+        lines,
+        containsAll([
+          matches(RegExp(r'^  action submit: ran [\d,]+ times, disabled at '
+              r'[\d,]+ steps: refused [\d,]+$')),
+          startsWith("  warning: action('submit') came out 'refused'"),
+        ]),
+      );
+    });
+
+    test('a passing run that never needed a warning has none', () async {
+      final record = await _record(() => runStateful(
+            description: 'submit',
+            behaviour: _Submit(accepts: true),
+            settings: const Settings(seed: 1, runs: 20, maxSteps: 10),
+            overrides: _json,
+          ));
+      expect(record['statistics'], isNot(contains('warnings')));
+    });
+
+    test('an outcome that throws fails at its step', () async {
+      try {
+        await runStateful(
+          description: 'submit',
+          behaviour: _Submit(accepts: true, outcomeThrows: true),
+          settings: const Settings(seed: 1, runs: 20),
+          overrides: const SheriffOverrides(),
+        );
+        fail('expected a failure');
+      } on PropertyFailure catch (e) {
+        expect(e.message, contains('outcome of submit threw at step 2'));
+      }
+    });
+
+    test('cover without an outcome, or with a bad percentage, is misuse', () {
+      expect(
+        () => action<int, int, Object?>('submit',
+            run: (sut, _) => null, cover: {'accepted': 5}),
+        throwsA(isA<ArgumentError>().having(
+          (e) => e.message,
+          'message',
+          contains("action('submit') asks to cover outcomes accepted, and "
+              'has no outcome to name them.'),
+        )),
+      );
+      for (final percent in [0.0, -1.0, 101.0, double.nan]) {
+        expect(
+          () => action<int, int, Object?>('submit',
+              run: (sut, _) => null,
+              outcome: (model, sut, _, result) => 'accepted',
+              cover: {'accepted': percent}),
+          throwsArgumentError,
+          reason: '$percent',
+        );
+      }
     });
   });
 
@@ -111,6 +194,10 @@ void main() {
       // submit is disabled until fill runs.
       expect(submit['disabled']! as int, greaterThan(0));
       expect(fill['disabled'], 0);
+      // fill is enabled at every random step; submit only after a fill.
+      expect(fill['enabled'], 200);
+      expect(submit['enabled']! as int, lessThan(200));
+      expect(fill, isNot(contains('outcomes')));
       expect((fill['ran']! as int) + (submit['ran']! as int), 200);
     });
 
@@ -307,14 +394,25 @@ void main() {
 }
 
 /// Submits a form that `fill` must fill first; a submit is accepted only
-/// when [accepts]. The submit's run covers how often it was accepted.
+/// when [accepts]. With [outcome] or [cover], submit names its outcome,
+/// `accepted` or `refused`.
 final class _Submit extends Behaviour<List<String>, List<String>> {
-  _Submit({required this.accepts, this.seen});
+  _Submit({
+    required this.accepts,
+    this.seen,
+    this.cover = const {},
+    bool outcome = false,
+    this.outcomeThrows = false,
+  }) : outcome = outcome || cover.isNotEmpty || outcomeThrows;
 
   final bool accepts;
 
   /// When given, fill's postcondition says here what it saw in the SUT.
   final List<String>? seen;
+
+  final Map<String, double> cover;
+  final bool outcome;
+  final bool outcomeThrows;
 
   @override
   Harness<List<String>> get harness => Harness(create: () => <String>[]);
@@ -333,10 +431,14 @@ final class _Submit extends Behaviour<List<String>, List<String>> {
             }),
         action('submit',
             precondition: (model) => model.isNotEmpty,
-            run: (sut, _) {
-              TestCase.current.cover(10, accepts, 'submit accepted');
-              return accepts;
-            }),
+            run: (sut, _) => accepts,
+            outcome: outcome
+                ? (model, sut, _, accepted) {
+                    if (outcomeThrows) throw StateError('no outcome');
+                    return accepted == true ? 'accepted' : 'refused';
+                  }
+                : null,
+            cover: cover),
       ];
 
   @override

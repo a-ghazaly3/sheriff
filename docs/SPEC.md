@@ -135,7 +135,6 @@ abstract interface class TestCase {
   void cover(double percent, bool condition, String label);
   void target(double score, {String label = 'target'});  // 0.2, P6
 
-  static TestCase get current;                             // 0.3, P8 gaps
 }
 ```
 
@@ -147,10 +146,6 @@ every draw.
   higher score. After the generate phase, the target phase (§3.3) hill-climbs on each label's
   best case. A passing property's record lists each label's best score under
   `statistics.target`, and `Verbosity.verbose` prints `target <label>: <best>`.
-- **`TestCase.current` (0.3).** The test case of the property running now, found through the
-  same zone value as top-level `assume`. It lets code that gets no `t`, such as a stateful
-  action's `run` or postcondition, call `cover`, `classify`, `collect` or `note`. Outside a
-  property it throws a `StateError` whose message gives the fix (take `t` from the property).
 
 ### 2.3 Settings
 
@@ -362,6 +357,8 @@ Action<M, S> action<M, S, A>(String name, {
   required FutureOr<Object?> Function(S sut, A args) run,
   FutureOr<void> Function(M model, A args)? update,
   FutureOr<void> Function(M model, S sut, A args, Object? result)? postcondition,  // 0.3: gets the SUT
+  String Function(M model, S sut, A args, Object? result)? outcome,                // 0.3
+  Map<String, double> cover = const {},                                            // 0.3
 });
 
 final class Invariant<M, S> {
@@ -408,11 +405,19 @@ void stateful<M, S>(String description, Behaviour<M, S> behaviour,
 - One case runs like this. Create the SUT and `initial()`, and check every invariant. Then repeat
   up to `maxSteps` times: evaluate every precondition on the model, draw "another step?" (a
   boolean), pick one of the enabled actions (an integer index into the enabled ones), draw its
-  args, run, update, check the postcondition, then check every invariant. Dispose of the SUT in a
+  args, run, update, check the postcondition, name the outcome, then check every invariant. Dispose of the SUT in a
   `finally`. Each step is a span labelled `step` that holds all of its choices, from "another
   step?" on, so the shrinker removes steps by deleting spans.
 - Because the index counts only enabled actions, replay and shrinking never run a disabled
   action: an index past the end is clamped to an enabled one (§3.3).
+- **Outcomes (0.3, D48).** `outcome` names how a step came out, from the same values as the
+  postcondition, after the postcondition passes; an outcome that throws fails the case as
+  `outcome of <action> threw at step N`. `cover` asks, for each outcome it names, for a share of
+  the action's steps in percent, above 0 and at most 100. `cover` without `outcome`, or a
+  percentage outside that range, is a misuse error. Each case counts, for every action of the
+  behaviour (registered before the first step, so one that never runs still counts 0): the
+  steps that ran it, the random steps at which its precondition was true (`enabled`) or false
+  (`disabled`), and each outcome. The run sums the valid cases, for §3.4 and §4.2.
 - **Generate phase.** "Another step?" is `true` with probability 1 − 2⁻¹⁶, so random cases nearly
   always run `maxSteps` steps, as in Hypothesis. `false` stays the simplest value, so the shrinker
   can end a sequence early. Each case gives each action a weight `1 / 2^k`, with `k` drawn
@@ -523,6 +528,7 @@ sealed class Choice { }  // IntegerChoice(min, max, value, unbounded)
 | filter | invalid cases exceed `max(50, 10 × valid)` | the `where`, `assume`, set or map that rejected the most cases: `` `.where` on `n` `` by its draw's label, `` `assume` at cart_test.dart:12 `` by its line (on the VM; just `` `assume` `` where the stack trace names no Dart file) |
 | too large | more than 10% of cases overrun | the label of the largest draw, skipping stateful `step` spans; for a stateful property, also `Settings(maxSteps: …)` with half the steps |
 | cover | at the end of the generate phase, a `cover(percent, condition, label)` held in fewer than `percent`% of the valid cases, rounded up | each such label, as `t.cover(10, ..., 'long lists') held in 3 of 100 cases, and needs 10.` |
+| stateful reach (0.3) | at the end of the generate phase, an action in `actions` never ran and its precondition was never true at a random step; or a `cover` outcome came out at fewer than `percent`% of the action's steps, rounded up | `action('remove') never ran: its precondition was false at all 1,000 steps of 20 cases.`, or `action('submit') came out 'accepted' at 0 of 217 steps, and needs 11 (cover: {'accepted': 5}).`, then an action to add that leads there |
 | unbounded (exhaust only) | a draw with no bounds is reached | the label, and the bound to add, e.g. "label `xs`: give `maxLength` to enable exhaustive mode" |
 
 A set or map rejects its case when 3 draws in a row give an element or key it already holds. When
@@ -712,10 +718,18 @@ To find a property in the user's code, deputy uses the `testStart` event's `root
   highest asked for that label and `cases` counts the valid cases in which it held. Verbose runs
   print `  empty: 12 of 100 cases` and `  long lists: 13 of 100 cases (needs 10)`.
 - `statistics.actions` (0.3) is there only for `stateful`: it maps each action's name to
-  `{"ran": N, "disabled": M}`, where `ran` counts the steps that ran it (fixed steps included)
-  and `disabled` the steps at which it was drawn but its precondition was false, over the valid
-  sequences. An action with `ran: 0` was never tested. Verbose runs print
-  `  action submit: ran 5,000 times`, with `, disabled at 120 steps` when any were.
+  `{"ran": N, "enabled": E, "disabled": M}`, over the valid sequences, as §2.5 counts them. An
+  action with `ran: 0` was never tested. An action with `outcome` adds `"outcomes": {"refused":
+  203, "accepted": 14}`, with each covered outcome that never came out at 0, and one with `cover`
+  adds `"cover": [{"outcome": "accepted", "percent": 5, "steps": 14, "met": true}]`. Verbose runs
+  print `  action submit: ran 217 times, disabled at 3 steps: refused 203, accepted 14 (needs
+  11)`.
+- `statistics.warnings` (0.3) lists what a passing stateful run should still be told, and is
+  absent when there is nothing: an action in `actions` that was enabled but never ran, and an
+  action with `outcome` that ran at 10 steps or more, all with one outcome
+  (`action('submit') came out 'refused' at all 217 steps that ran it. …`). Verbose runs print
+  each as `  warning: …`. They aren't printed otherwise: a passing property prints nothing
+  (§10.1), and deputy shows them (§6.7).
 - `failure.example` (0.3) is `{"index": 1, "count": 3}` when an explicit example failed: its
   index in `examples:`, from 0 (the human report says `Explicit example 2 of 3 failed.`). It is
   absent otherwise. Such a failure's `reproduce`
@@ -1175,7 +1189,11 @@ each failed property as it failed, for a person to check.
 - **`--json`** prints `deputy.verify/1`: the files, the status (`passed`, `failed`,
   `compile-errors`), each test with its id, name, file, line, status and, for a property, the
   record's description, kind, verdict, wording, cases, seed, failure (counterexample, steps,
-  step failure, notes, counts, reproduce string) and health check; the totals; the analysis and
+  step failure, notes, counts, reproduce string) and health check, and (0.3) its `statistics` as
+  sheriff printed them, its `reach` (for a stateful property, each action's outcomes, such as
+  `submit: 203 refused, 14 accepted`, or how many steps ran it) and its `warnings` (sheriff's
+  `statistics.warnings`, then each `classify` label that held in no case and each action that
+  never ran); the totals; the analysis and
   load errors; the agent, the rounds used and allowed, each round's brief, run and guard report;
   the cost; and the command to run next. `deputy.generate/1` embeds the same fields as `verify`.
   `VerifyOutcome` in `deputy/lib/src/verify/outcome.dart` holds the same, with each property's
@@ -1196,7 +1214,8 @@ each failed property as it failed, for a person to check.
   Schema in `deputy/doc/schema/report-1.schema.json`). verify writes it with `writeDeputyFile`
   after every run that got past its checks, also when a guard violation in a compile-fix round
   or a lock violation ends the run (then `status` is `error`, with the error):
-  - per test file: each property with its line, pattern (the record's kind), verdict and wording
+  - per test file: each property with its line, pattern (the record's kind), verdict and wording,
+    then its reach and warnings (0.3) on their own lines, never in the wording (§4.3)
   - each failed property, with its counterexample (a stateful one's steps and step failure), seed,
     lock id and reproduce string, to check as a bug in the code under test or a wrong property
     (classified by hand with `deputy triage` until triage comes back; those triaged as wrong

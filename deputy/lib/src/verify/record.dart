@@ -61,6 +61,54 @@ class SheriffRecord {
 
   /// The health check's message, or null unless [status] is `healthCheck`.
   String? get healthCheck => _string(_map(json, 'healthCheck'), 'message');
+
+  /// What `collect`, `classify`, `cover` and `target` recorded, and for a
+  /// stateful property what each action did, as sheriff printed it, or
+  /// null.
+  Map<String, Object?>? get statistics => _map(json, 'statistics');
+
+  Map<String, Object?>? get _actions => _map(statistics, 'actions');
+
+  /// What a stateful property's steps reached, such as `submit: 203
+  /// refused, 14 accepted; fill: ran 300 times`, or null for another kind.
+  ///
+  /// An action that names its outcomes lists them; one that doesn't says
+  /// how many steps ran it. It goes next to the verdict, never into it: the
+  /// wording is fixed (spec §4.3).
+  String? get reach {
+    final actions = _actions;
+    if (actions == null || actions.isEmpty) return null;
+    return [
+      for (final MapEntry(key: name, value: action) in actions.entries)
+        if (action is Map<String, Object?>)
+          switch (_map(action, 'outcomes')) {
+            final Map<String, Object?> outcomes when outcomes.isNotEmpty =>
+              '$name: ${[for (final MapEntry(key: outcome, value: count) in outcomes.entries) '$count $outcome'].join(', ')}',
+            _ =>
+              '$name: ran ${_int(action, 'ran') ?? 0} '
+                  '${_int(action, 'ran') == 1 ? 'time' : 'times'}',
+          },
+    ].join('; ');
+  }
+
+  /// What a passing property should still be told: sheriff's warnings
+  /// (spec §4.2), then each `classify` label that held in no case and each
+  /// action that never ran, unless a warning already names it.
+  List<String> get warnings {
+    final warnings = _list(statistics, 'warnings').whereType<String>().toList();
+    final classify = _map(statistics, 'classify') ?? const {};
+    final actions = _actions ?? const {};
+    return [
+      ...warnings,
+      for (final MapEntry(key: label, value: count) in classify.entries)
+        if (count == 0) "classify '$label' held in no case.",
+      for (final MapEntry(key: name, value: action) in actions.entries)
+        if (action is Map<String, Object?> &&
+            _int(action, 'ran') == 0 &&
+            !warnings.any((w) => w.startsWith("action('$name')")))
+          "action('$name') never ran.",
+    ];
+  }
 }
 
 /// The `failure` object of a [SheriffRecord].
