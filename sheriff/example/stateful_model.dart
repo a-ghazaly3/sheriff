@@ -87,7 +87,8 @@ final class PrintQueueBehaviour extends Behaviour<QueueModel, PrintQueue> {
             model.jobs.add((id: id, document: document));
             model.expected = id;
           },
-          postcondition: (model, _, result) => expect(result, model.expected),
+          postcondition: (model, sut, _, result) =>
+              expect(result, model.expected),
         ),
         action(
           'cancel',
@@ -102,7 +103,8 @@ final class PrintQueueBehaviour extends Behaviour<QueueModel, PrintQueue> {
             model.expected = model.jobs.any((job) => job.id == id);
             model.jobs.removeWhere((job) => job.id == id);
           },
-          postcondition: (model, _, result) => expect(result, model.expected),
+          postcondition: (model, sut, _, result) =>
+              expect(result, model.expected),
         ),
         // No precondition: the doc says what an empty queue does.
         action(
@@ -110,7 +112,8 @@ final class PrintQueueBehaviour extends Behaviour<QueueModel, PrintQueue> {
           run: (sut, _) => sut.printNext(),
           update: (model, _) => model.expected =
               model.jobs.isEmpty ? null : model.jobs.removeAt(0).document,
-          postcondition: (model, _, result) => expect(result, model.expected),
+          postcondition: (model, sut, _, result) =>
+              expect(result, model.expected),
         ),
       ];
 

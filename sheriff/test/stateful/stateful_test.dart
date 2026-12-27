@@ -460,6 +460,7 @@ void main() {
         'held on 100 random action sequences of up to 50 steps '
             '(seed 4f2a9c11). With 95% confidence, fewer than 3.0% of '
             'generated sequences break it.',
+        '  action poke: ran 5,000 times',
       ]);
     });
 
@@ -671,7 +672,7 @@ final class _CounterBehaviour extends Behaviour<_CounterModel, _Counter> {
             run: (sut, _) => sut.reset(),
             update: (model, _) => model.value = 0,
             postcondition: checkReset
-                ? (model, _, result) => expect(result, model.value)
+                ? (model, sut, _, result) => expect(result, model.value)
                 : null),
       ];
 
@@ -736,7 +737,7 @@ final class _StackBehaviour extends Behaviour<_StackModel, _Stack> {
             update: (model, _) {
               model.popped = model.items.removeLast();
             },
-            postcondition: (model, _, result) {
+            postcondition: (model, sut, _, result) {
               expect(result, model.popped);
             }),
       ];
@@ -932,7 +933,7 @@ final class _StoreBehaviour extends Behaviour<_StoreModel, _Store> {
               return id;
             },
             update: (model, name) {},
-            postcondition: (model, name, result) {
+            postcondition: (model, sut, name, result) {
               model.live.add(result! as int);
             }),
         action('lookup',
@@ -942,7 +943,7 @@ final class _StoreBehaviour extends Behaviour<_StoreModel, _Store> {
               lookups++;
               return sut.lookup(id);
             },
-            postcondition: (model, id, result) {
+            postcondition: (model, sut, id, result) {
               expect(model.live, contains(id));
               expect(result, isNotNull);
             }),
@@ -1048,7 +1049,7 @@ final class _Harnessed extends Behaviour<_Poked, _Poked> {
           if (failAt == _FailAt.deep && model.pokes == 55) {
             model.pokes = 0;
           }
-        }, postcondition: (model, _, result) {
+        }, postcondition: (model, sut, _, result) {
           if (failAt == _FailAt.postcondition && result == 3) {
             throw StateError('bad result');
           }
@@ -1089,7 +1090,7 @@ final class _AsyncChecks extends Behaviour<_Poked, _Poked> {
             // can't hide an update that wasn't awaited.
             postcondition: failPostconditionAt == null
                 ? null
-                : (model, _, result) async {
+                : (model, sut, _, result) async {
                     await Future<void>.value();
                     if (model.pokes == failPostconditionAt) {
                       throw StateError('async postcondition');

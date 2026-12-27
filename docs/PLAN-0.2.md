@@ -43,6 +43,35 @@ Not planned unless the integration needs it: kiri_check's `nominalDateTime` (imp
 such as February 30) and its `timezone` locations, which would add a dependency to sheriff. P1's
 `dateTimes` draws UTC instants, and can return them as local time.
 
+## The gaps P8 found
+
+The connect migration's notes, checked one by one on 2026-12-27. The sheriff ones go into 0.3; the
+deputy ones change the lock file and the CLI.
+
+| # | Gap | Valid? | What changes |
+|---|---|---|---|
+| G1 | `deputy verify <file>` stops with exit 3 when a locked property in another file has an interpolated name (`'$name …'` in a loop) | yes | The lock finds a property by name, then by a pattern built from the interpolated string and the line it ran from, then by the locked line (D45) |
+| G2 | A failing `checkProperty` locks its whole file | yes | The lock holds the enclosing `test`/`testWidgets` (D45) |
+| G3 | The fingerprint misses helpers in other files, and an added import invalidates every lock in the file | yes | Fingerprint version 2 follows local imports to the declarations used and counts only the imports that give a used name (D45). Older entries are locked again when unchanged |
+| G4 | `deputy.lock` is ignored by a `*.lock` rule in `.gitignore` | yes | `deputy init` adds `!deputy.lock`; `deputy doctor` checks it |
+| G5 | No way to say a failure is the property's mistake | yes | `deputy triage <id> bug\|wrong-property <reason>`, shown in the report; clearing still needs `approve` or a fix (D46) |
+| G6 | `deputy init` at a workspace root sets up the wrong package | yes | A coded error, `package.workspace_root`, lists the members and the command to run in one |
+| G7 | `deputy doctor` exits 4 on the git check though verifying doesn't need git | yes | `deputy doctor --for verify` checks only what `verify` needs |
+| G8 | A stateful property passes though an action never ran | yes | Per-action counts in the record and the verbose report, and `TestCase.current` for `cover` in `run` and postconditions (D48) |
+| G9 | A postcondition can't see the SUT | yes | Postconditions take `(model, sut, args, result)` (D47), a breaking change from 0.2 |
+| G10 | Flutter's `Action` clashes with sheriff's | yes | `package:sheriff/flutter.dart` hides `Action` and names it `StatefulAction` (D38) |
+| G11 | No fake clock for code that waits | yes | A README recipe with `fake_async` now; F1 below for built-in support |
+| G12 | No local calendar days, money amounts or Arabic-Indic and Persian digits | yes | `dates`, `decimals(scale: 2)`, `Alphabet.arabicIndicDigits` and `Alphabet.persianDigits`, and a README recipe for running under other time zones |
+| G13 | A failing explicit example says too little | partly | The report already names the example and its values, and an example has no reproduce string because it is its own reproduction. The JSON record now says which example failed (`failure.example`) |
+| G14 | The JSON record has no published schema | no | It has one: `sheriff/doc/schema/record-1.schema.json`, linked from the README. Its new fields (G8, G13) are in it |
+
+**F1: a fake clock.** Code that waits (debounce, retry, timeouts) makes a property slow or
+flaky, and the README's `fake_async` recipe leaves the wiring to each test. To design: whether
+sheriff depends on `fake_async` or the recipe stays enough; how it meets `testWidgets`, which
+already runs the test in its own `FakeAsync`; whether time advances by itself after each step of
+a `stateful` run; and a `t.elapse(duration)` that records the waits a case made so the report
+shows them. Not before 0.3.
+
 ## Status
 
 **2026-12-25:** the plan is drafted, and `main` moves to `0.2.0-dev`. P1 is next.
@@ -90,3 +119,7 @@ exported. Left: X1 (Lean proofs, stream C).
 **2026-12-27:** v0.2.0 is released, with P1–P7 and the README fixes (#13). `deputy init` pins
 sheriff at `v0.2.0`. P8's migration of the connect Retail suite runs on it, though it is still a
 local branch of the connect repo, and its gaps aren't filed yet. Left: X1 (Lean proofs, stream C).
+
+**2026-12-27, later:** P8's gaps are filed above as G1–G14 and checked: twelve are valid, one is
+partly valid and one isn't. The deputy fixes (G1–G7) and the sheriff ones (G8–G13) are in review
+on two branches. The fake clock is F1. Left: X1 (Lean proofs, stream C).

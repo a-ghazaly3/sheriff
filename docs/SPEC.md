@@ -134,6 +134,8 @@ abstract interface class TestCase {
   void classify(bool condition, String label);
   void cover(double percent, bool condition, String label);
   void target(double score, {String label = 'target'});  // 0.2, P6
+
+  static TestCase get current;                             // 0.3, P8 gaps
 }
 ```
 
@@ -145,6 +147,10 @@ every draw.
   higher score. After the generate phase, the target phase (§3.3) hill-climbs on each label's
   best case. A passing property's record lists each label's best score under
   `statistics.target`, and `Verbosity.verbose` prints `target <label>: <best>`.
+- **`TestCase.current` (0.3).** The test case of the property running now, found through the
+  same zone value as top-level `assume`. It lets code that gets no `t`, such as a stateful
+  action's `run` or postcondition, call `cover`, `classify`, `collect` or `note`. Outside a
+  property it throws a `StateError` whose message gives the fix (take `t` from the property).
 
 ### 2.3 Settings
 
@@ -185,8 +191,8 @@ final class Exhaustive {
   `flatMap`) whose label isn't there runs as a replay with no prefix, so it takes its simplest
   value. A value of the wrong type is a misuse error. The explicit phase runs every example
   first. A failing example is reported at once, unshrunk, as `Explicit example 2 of 3 failed.`
-  with its values and no reproduce line. Examples don't count toward `runs`, and `stateful`
-  doesn't take them.
+  with its values and no reproduce line; its JSON record says which under `failure.example`
+  (§4.2, 0.3). Examples don't count toward `runs`, and `stateful` doesn't take them.
 - Environment overrides are read on the VM only: `SHERIFF_SEED` (hex), `SHERIFF_RUNS` and
   `SHERIFF_REPORT=json`. Under `flutter test`, the same names also work as `--dart-define` values.
   When both are set, the environment variable wins. On the web, settings come only from code.
@@ -215,6 +221,8 @@ final class Exhaustive {
 | `bytes({int minLength = 0, int? maxLength})` (0.2, P1) | shorter, then zero bytes | with `maxLength` |
 | `runes({int min = 0, int max = 0x10FFFF})` (0.2, P1) | `min` | yes |
 | `uris({List<String> schemes = const ['http', 'https']})` (0.2, P1) | `http://a` (the first scheme, host `a`, nothing else) | no |
+| `decimals({int scale = 2, num? min, num? max})` (0.3) | 0, or the bound nearest 0 | when both bounds are given |
+| `dates({DateTime? min, DateTime? max, bool utc = false})` (0.3) | 2000-01-01, or the bound nearest it | no |
 
 - Combinators: `.map`, `.flatMap`, `.where` (tries 3 times, then rejects the case), and
   `composite((t) => ...)`. To write a custom generator, use `composite`.
@@ -277,6 +285,18 @@ final class Exhaustive {
     fragment text includes characters that need percent-encoding, and the `Uri` constructor
     encodes them. An empty `schemes` or a scheme that isn't `[a-zA-Z][a-zA-Z0-9+.-]*` is a misuse
     error. Bounds text: `uris http, https`. Not covered: `file:`, `mailto:` and `data:` URIs.
+- The 0.3 generators, from the connect migration (P8):
+  - **`decimals`** draws a whole number of units of 10^-scale with `drawInteger` and divides it
+    by 10^scale, so each value is the `double` nearest the decimal. A bound is rounded to the
+    nearest unit when it's within 10^-6 of one, else rounded inward. A missing bound means
+    ±999,999,999,999,999 units (15 significant digits). A scale outside 0–15, `min` greater
+    than `max`, a bound past 15 digits at the scale, or no unit between the bounds is a misuse
+    error. Bounds text: `decimals(scale: 2)`, `decimals(scale: 2) 0.00–100.00`.
+  - **`dates`** draws year (as an offset from 2000), month and day, as `dateTimes` does, and
+    returns `DateTime(year, month, day)`, or `DateTime.utc` with `utc: true`. Bounds are
+    compared by their year, month and day fields; the defaults are 0001-01-01 and 9999-12-31.
+    A later `min` than `max` is a misuse error. Bounds text: `dates`, or
+    `dates 2024-01-01–2024-12-31` when a bound is given.
 - **Ready-made variants (0.2, P2).** A bound already says most of what other libraries give a
   name to, so sheriff adds names only where a bound can't say it as clearly:
   - `lists` takes `unique: true` (no two elements equal) or `uniqueBy: (e) => key` (no two
@@ -287,7 +307,8 @@ final class Exhaustive {
   - `Alphabet` holds named alphabets as `String` constants, to pass as `alphabet:` or to join:
     `lowercase`, `uppercase`, `letters`, `digits`, `alphanumeric`, `hexDigits`, `octalDigits`,
     `binaryDigits`, `symbols` (ASCII punctuation and symbols), `whitespace` (space and tab),
-    `newlines` (`\n` and `\r`), `printableAscii` (U+0020–U+007E) and `ascii` (U+0000–U+007F).
+    `newlines` (`\n` and `\r`), `printableAscii` (U+0020–U+007E) and `ascii` (U+0000–U+007F),
+    and since 0.3 `arabicIndicDigits` (U+0660–U+0669) and `persianDigits` (U+06F0–U+06F9).
     Each lists its characters in code-point order, except that `alphanumeric` and `letters`
     put lowercase first, so strings shrink toward `a`, or `0` for the digit alphabets.
   - Fixed-width integers and non-empty collections stay bounds: `int8` is
@@ -307,12 +328,14 @@ final class Exhaustive {
 
 ### 2.5 Stateful testing
 
-Flutter's `widgets.dart` (and `material.dart`) also exports an `Action`. A widget test file that
-names sheriff's `Action` imports Flutter with `hide Action` (D38):
+Flutter's `widgets.dart` (and `material.dart`) also exports an `Action`. A widget test file
+imports `package:sheriff/flutter.dart` (0.3, D38): it exports everything `package:sheriff/sheriff.dart`
+does except `Action`, plus `typedef StatefulAction<M, S> = Action<M, S>`, and imports nothing
+from Flutter. With `package:sheriff/sheriff.dart`, the file imports Flutter with `hide Action`.
 
 ```dart
-import 'package:flutter/material.dart' hide Action;
-import 'package:sheriff/sheriff.dart';
+import 'package:flutter/material.dart';
+import 'package:sheriff/flutter.dart';   // List<StatefulAction<M, S>> get actions
 ```
 
 ```dart
@@ -338,7 +361,7 @@ Action<M, S> action<M, S, A>(String name, {
   A Function(TestCase t)? args,
   required FutureOr<Object?> Function(S sut, A args) run,
   FutureOr<void> Function(M model, A args)? update,
-  FutureOr<void> Function(M model, A args, Object? result)? postcondition,
+  FutureOr<void> Function(M model, S sut, A args, Object? result)? postcondition,  // 0.3: gets the SUT
 });
 
 final class Invariant<M, S> {
@@ -653,7 +676,7 @@ To find a property in the user's code, deputy uses the `testStart` event's `root
     "steps": null, "stepFailure": null, "notes": [],
     "casesBeforeFailure": 37, "shrinks": 112, "reproduce": "sheriff1:…"
   },
-  "statistics": {"collect": {}, "classify": {}, "cover": []},
+  "statistics": {"collect": {}, "classify": {}, "cover": [], "actions": {}},
   "healthCheck": null
 }
 ```
@@ -688,6 +711,15 @@ To find a property in the user's code, deputy uses the `testStart` event's `root
   `{"label": "long lists", "percent": 10, "cases": 13, "met": true}`, where `percent` is the
   highest asked for that label and `cases` counts the valid cases in which it held. Verbose runs
   print `  empty: 12 of 100 cases` and `  long lists: 13 of 100 cases (needs 10)`.
+- `statistics.actions` (0.3) is there only for `stateful`: it maps each action's name to
+  `{"ran": N, "disabled": M}`, where `ran` counts the steps that ran it (fixed steps included)
+  and `disabled` the steps at which it was drawn but its precondition was false, over the valid
+  sequences. An action with `ran: 0` was never tested. Verbose runs print
+  `  action submit: ran 5,000 times`, with `, disabled at 120 steps` when any were.
+- `failure.example` (0.3) is `{"index": 1, "count": 3}` when an explicit example failed: its
+  index in `examples:`, from 0 (the human report says `Explicit example 2 of 3 failed.`). It is
+  absent otherwise. Such a failure's `reproduce`
+  is null: the example itself is the reproduction.
 
 ### 4.3 Wording (design §8.9)
 

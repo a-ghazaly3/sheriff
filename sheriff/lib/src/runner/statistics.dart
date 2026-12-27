@@ -12,6 +12,7 @@ final class Statistics {
   final Map<String, int> _classify = {};
   final Map<String, ({double percent, int hits})> _cover = {};
   final Map<String, double> _target = {};
+  final Map<String, ({int ran, int disabled})> _actions = {};
 
   /// How many valid cases were added.
   int get cases => _cases;
@@ -20,6 +21,14 @@ final class Statistics {
   void add(ConcreteTestCase t) {
     _cases++;
     t.targets.forEach(noteTarget);
+    for (final MapEntry(key: name, value: (:ran, :disabled))
+        in t.actions.entries) {
+      final before = _actions[name] ?? (ran: 0, disabled: 0);
+      _actions[name] = (
+        ran: before.ran + ran,
+        disabled: before.disabled + disabled,
+      );
+    }
     for (final (:label, :value) in t.collected) {
       final counts = _collect.putIfAbsent(label, () => {});
       final key = '$value';
@@ -98,6 +107,13 @@ final class Statistics {
         ],
         // Only when some case called target, so older records are unchanged.
         if (_target.isNotEmpty) 'target': <String, Object?>{..._target},
+        // Only for a stateful property.
+        if (_actions.isNotEmpty)
+          'actions': <String, Object?>{
+            for (final MapEntry(key: name, value: (:ran, :disabled))
+                in _actions.entries)
+              name: <String, Object?>{'ran': ran, 'disabled': disabled},
+          },
       };
 
   /// The lines a verbose passing run prints after its wording, one per
@@ -114,6 +130,12 @@ final class Statistics {
               '(needs ${grouped(_needed(percent))})',
         for (final MapEntry(key: label, value: best) in _target.entries)
           '  target $label: ${_number(best)}',
+        for (final MapEntry(key: name, value: (:ran, :disabled))
+            in _actions.entries)
+          '  action $name: ran ${grouped(ran)} '
+              '${ran == 1 ? 'time' : 'times'}'
+              '${disabled == 0 ? '' : ', disabled at ${grouped(disabled)} '
+                  '${disabled == 1 ? 'step' : 'steps'}'}',
       ];
 }
 

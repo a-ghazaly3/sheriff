@@ -18,6 +18,25 @@ abstract final class Action<M, S> {
   String get name;
 }
 
+/// Another name for [Action], for Flutter test files.
+///
+/// Flutter's widgets library also exports a class named `Action`, so a test
+/// file that imports `package:flutter/material.dart` and names sheriff's
+/// [Action] gets an ambiguous name. `package:sheriff/flutter.dart` exports
+/// everything `package:sheriff/sheriff.dart` does except [Action], and this
+/// name for it:
+///
+/// ```dart
+/// import 'package:flutter/material.dart';
+/// import 'package:sheriff/flutter.dart';
+///
+/// final class CartBehaviour extends Behaviour<CartModel, Cart> {
+///   @override
+///   List<StatefulAction<CartModel, Cart>> get actions => [ ... ];
+/// }
+/// ```
+typedef StatefulAction<M, S> = Action<M, S>;
+
 /// Makes an [Action] for a [Behaviour] with model [M] and system under test
 /// (SUT) [S]. [A] is the type of the action's arguments.
 ///
@@ -33,8 +52,10 @@ abstract final class Action<M, S> {
 ///    is the result that [postcondition] checks. Values that later actions
 ///    need, such as ids, go into a [Pool] from here.
 /// 4. [update] makes the same change to the model. It may be `async`.
-/// 5. [postcondition] checks the result against the updated model, failing
-///    the way a test does, by throwing. It may be `async`.
+/// 5. [postcondition] checks the result against the updated model and the
+///    system under test, failing the way a test does, by throwing. It may be
+///    `async`. It gets the SUT after the step, so it can check state that
+///    [run] doesn't return.
 ///
 /// Then every invariant of the behaviour is checked.
 ///
@@ -65,7 +86,8 @@ Action<M, S> action<M, S, A>(
   A Function(TestCase t)? args,
   required FutureOr<Object?> Function(S sut, A args) run,
   FutureOr<void> Function(M model, A args)? update,
-  FutureOr<void> Function(M model, A args, Object? result)? postcondition,
+  FutureOr<void> Function(M model, S sut, A args, Object? result)?
+      postcondition,
 }) {
   if (name.trim().isEmpty) {
     misuse(
@@ -105,7 +127,7 @@ final class ActionImpl<M, S, A> extends Action<M, S> {
     required A Function(TestCase t)? args,
     required FutureOr<Object?> Function(S sut, A args) run,
     required FutureOr<void> Function(M model, A args)? update,
-    required FutureOr<void> Function(M model, A args, Object? result)?
+    required FutureOr<void> Function(M model, S sut, A args, Object? result)?
         postcondition,
   })  : _precondition = precondition,
         _args = args,
@@ -121,7 +143,7 @@ final class ActionImpl<M, S, A> extends Action<M, S> {
   final A Function(TestCase t)? _args;
   final FutureOr<Object?> Function(S sut, A args) _run;
   final FutureOr<void> Function(M model, A args)? _update;
-  final FutureOr<void> Function(M model, A args, Object? result)?
+  final FutureOr<void> Function(M model, S sut, A args, Object? result)?
       _postcondition;
 
   /// Whether the action may run on [model]: its precondition, or `true`.
@@ -138,9 +160,14 @@ final class ActionImpl<M, S, A> extends Action<M, S> {
   FutureOr<void> updateModel(M model, Object? args) =>
       _update?.call(model, args as A);
 
-  /// Checks the postcondition, if there is one.
-  FutureOr<void> checkPostcondition(M model, Object? args, Object? result) =>
-      _postcondition?.call(model, args as A, result);
+  /// Checks the postcondition on [model] and [sut], if there is one.
+  FutureOr<void> checkPostcondition(
+    M model,
+    S sut,
+    Object? args,
+    Object? result,
+  ) =>
+      _postcondition?.call(model, sut, args as A, result);
 
   @override
   String toString() => "action('$name')";

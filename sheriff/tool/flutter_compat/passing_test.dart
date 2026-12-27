@@ -3,11 +3,13 @@
 // for this file.
 //
 // It imports what a widget test file in an app imports. Flutter's widgets
-// library also exports a class named `Action`, so the import hides it, or
-// sheriff's `Action` is ambiguous.
-import 'package:flutter/material.dart' hide Action;
+// library also exports a class named `Action`, so it imports
+// package:sheriff/flutter.dart, which exports everything but sheriff's
+// `Action`, and names that type `StatefulAction`. failing_test.dart imports
+// package:sheriff/sheriff.dart and hides Flutter's `Action` instead.
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sheriff/sheriff.dart';
+import 'package:sheriff/flutter.dart';
 
 void main() {
   property('reverse twice is identity', (t) {
@@ -67,7 +69,7 @@ final class CounterBehaviour extends Behaviour<CounterModel, Counter> {
   CounterModel initial() => CounterModel();
 
   @override
-  List<Action<CounterModel, Counter>> get actions => [
+  List<StatefulAction<CounterModel, Counter>> get actions => [
         action('add',
             args: (t) => t.draw(integers(min: 1, max: 10), label: 'by'),
             run: (sut, by) => sut.add(by),

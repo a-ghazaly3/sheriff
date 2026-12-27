@@ -98,10 +98,12 @@ nothing.
 | Generator | Draws |
 |---|---|
 | `integers({min, max})`, `doubles({min, max, allowNaN, allowInfinity})`, `booleans()` | numbers and booleans. Random cases favour edge values such as the bounds, -1, 0, 1 and powers of two. |
+| `decimals({scale, min, max})` | `double`s with `scale` digits after the point (2 by default), such as money: `12.34`. Each is the nearest `double`, so `amount * 100` may be `1233.9999999999998`: that's the float-cents bug it's for. |
 | `strings({alphabet, minLength, maxLength, unicode})`, `characters({alphabet, unicode})` | text. The default alphabet is printable ASCII plus `\u0000`, a tab, `é` and an emoji. `unicode: true` draws from all of Unicode instead. |
 | `runes({min, max})` | Unicode code points, never a surrogate |
 | `bigInts({min, max})`, `durations({min, max})` | `BigInt`s, and `Duration`s in whole microseconds |
 | `dateTimes({min, max, utc})` | `DateTime`s, favouring month ends, February 29 and midnight |
+| `dates({min, max, utc})` | calendar days, each as `DateTime(year, month, day)`: local midnight, where time-zone bugs live. See [Time and time zones](#time-and-time-zones). |
 | `bytes({minLength, maxLength})`, `uris({schemes})` | `Uint8List`s, and `Uri`s with a host |
 | `lists(of, {minLength, maxLength, unique, uniqueBy})`, `sets(...)`, `maps(keys, values, {...})` | collections |
 | `tuples2(a, b)` to `tuples8(...)` | records, such as `(int, bool)` |
@@ -140,7 +142,65 @@ check.
 
 `Alphabet` names common alphabets for `alphabet:`, such as `Alphabet.digits`,
 `Alphabet.letters` and `Alphabet.ascii`. They're plain strings, so
-`Alphabet.uppercase + Alphabet.digits` works too.
+`Alphabet.uppercase + Alphabet.digits` works too. `Alphabet.arabicIndicDigits`
+(`٠` to `٩`) and `Alphabet.persianDigits` (`۰` to `۹`) are the digits users
+type in Arabic and Persian locales, which `int.parse` rejects:
+`strings(alphabet: Alphabet.digits + Alphabet.arabicIndicDigits)` checks that
+an amount field reads both.
+
+### Time and time zones
+
+`dateTimes` draws instants. Code that works with days (a due date, a
+statement period, "tomorrow") needs `dates`, which draws local midnights:
+in a zone that moves its clocks at midnight, a day can start at 01:00, last
+23 or 25 hours, and `day.add(const Duration(days: 1))` can land on the same
+day.
+
+Those bugs show up only in a time zone with daylight saving time, and a CI
+runner is usually in UTC. On Linux and macOS, the Dart VM reads the zone from
+`TZ`, so run the tests under one such zone as well:
+
+```sh
+TZ=America/Sao_Paulo dart test       # or flutter test
+TZ=America/Sao_Paulo deputy verify   # deputy passes its environment on
+```
+
+In GitHub Actions, a matrix entry with `env: TZ: America/Sao_Paulo` (or
+`Europe/London`, `Australia/Lord_Howe`) runs the same suite there. Windows
+ignores `TZ`.
+
+Code with timers, such as a debounce, needs a fake clock. sheriff has none
+built in yet. Use `fakeAsync` from `package:fake_async` (`dart pub add
+dev:fake_async`; a Flutter app already resolves it through `flutter_test`),
+and keep the property body synchronous: draw, then drive time with
+`elapse`, never `await`:
+
+```dart
+import 'package:fake_async/fake_async.dart';
+
+property('the search fires once per pause in typing', (t) {
+  final gaps = t.draw(
+      lists(
+          durations(
+              min: Duration.zero, max: const Duration(milliseconds: 600)),
+          maxLength: 8),
+      label: 'gaps');
+  fakeAsync((async) {
+    final search = DebouncedSearch(delay: const Duration(milliseconds: 300));
+    for (final gap in gaps) {
+      search.type('a');
+      async.elapse(gap);
+    }
+    async.elapse(const Duration(seconds: 1));
+    expect(search.requests, expectedRequests(gaps));
+  });
+});
+```
+
+For a stateful behaviour, give the system under test its own `FakeAsync` in
+the harness, and run each action inside it, so its timers wait for the
+clock: `run: (sut, _) => sut.clock.run((_) => sut.cubit.submit())`, and an
+action such as `wait` that calls `sut.clock.elapse(...)`.
 
 ## Moving from kiri_check or glados
 
@@ -448,7 +508,7 @@ final class StackBehaviour extends Behaviour<List<int>, Stack<int>> {
         action('peek',
             precondition: (model) => model.isNotEmpty,
             run: (sut, _) => sut.peek(),
-            postcondition: (model, _, top) => expect(top, model.last)),
+            postcondition: (model, sut, _, top) => expect(top, model.last)),
       ];
 
   @override
@@ -468,7 +528,8 @@ void main() {
 - `initial()` returns a fresh model.
 - Each `action` has an optional `precondition` on the model, `args` drawn
   through a `TestCase`, `run` on the system under test, `update` on the model,
-  and an optional `postcondition` on `run`'s result.
+  and an optional `postcondition` on `run`'s result, the updated model and the
+  system under test as the step left it (`(model, sut, args, result)`).
 - Every `Invariant` is checked before the first step and after every step.
 - Values that later actions need, such as ids, go through a `Pool`: `run` adds
   them, and a later action's `args` draws them with `pool.draw()` or
@@ -491,9 +552,9 @@ sheriff runs under `flutter test` next to widget tests, on the same `test/`
 files. Import `flutter_test` in place of `package:test`:
 
 ```dart
-import 'package:flutter/material.dart' hide Action;
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sheriff/sheriff.dart';
+import 'package:sheriff/flutter.dart';
 
 void main() {
   property('reverse twice is identity', (t) {
@@ -523,9 +584,13 @@ testWidgets('the label shows any amount', (tester) async {
 });
 ```
 
-Flutter's widgets library also exports a class called `Action`. A test file that
-names sheriff's `Action`, as a stateful behaviour does, imports Flutter with
-`hide Action`. The `action(...)` function doesn't clash.
+Flutter's widgets library also exports a class called `Action`, so a Flutter
+test file imports `package:sheriff/flutter.dart`: everything
+`package:sheriff/sheriff.dart` exports except sheriff's `Action`, whose type a
+stateful behaviour names `StatefulAction` instead
+(`List<StatefulAction<Model, Sut>> get actions`). The `action(...)` function
+doesn't clash. With `package:sheriff/sheriff.dart`, import Flutter with
+`hide Action`.
 
 Under `flutter test`, the settings variables work as environment variables and
 as `--dart-define` values. When both are set, the environment variable wins:
