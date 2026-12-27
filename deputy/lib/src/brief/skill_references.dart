@@ -1133,4 +1133,4 @@ final class TicketQueue {
 /// The version in sheriff's pubspec, built together with this deputy: the
 /// sheriff whose API sheet the brief embeds, and whose skills `doctor`
 /// expects.
-const sheriffVersion = '0.2.0';
+const sheriffVersion = '0.3.0';

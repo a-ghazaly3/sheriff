@@ -32,7 +32,7 @@
     {
       "id": "sheriff",
       "status": "ok",
-      "message": "sheriff 0.2.0 resolves (path /home/me/my_app/.sheriff, in dev_dependencies).",
+      "message": "sheriff 0.3.0 resolves (path /home/me/my_app/.sheriff, in dev_dependencies).",
       "hint": null,
       "code": null
     },
@@ -60,7 +60,7 @@
     {
       "id": "skills",
       "status": "ok",
-      "message": "Installed in .claude/skills/ and .agents/skills/, the same files sheriff 0.2.0 ships.",
+      "message": "Installed in .claude/skills/ and .agents/skills/, the same files sheriff 0.3.0 ships.",
       "hint": null,
       "code": null
     },

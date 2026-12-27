@@ -16,7 +16,8 @@ in code or chat.
 directories each stream owns, checkpoints, and what to drop first if a stream falls behind.
 **`docs/PLAN-0.2.md` is the plan after v0.1.0** (released 2026-12-25): parity with kiri_check,
 glados and hegel, one ticket (P1, P2, …) at a time, with Lean proofs as an extra. v0.2.0
-(released 2026-12-27) has everything in it except the Lean proofs (X1).
+(released 2026-12-27) has everything in it except the Lean proofs (X1). v0.3.0 (released
+2026-12-27) adds the fixes for the gaps the connect migration (P8) found, G1–G13.
 **`docs/SPEC.md` is the spec**: the exact API, formats and algorithms each ticket builds.
 Pick up work by ticket number, keep the plan current when the schedule moves, and change the spec
 before changing a contract between streams.
@@ -27,7 +28,7 @@ A pub workspace (root `pubspec.yaml`, Dart SDK `^3.11.0`, the Dart in Flutter 3.
 
 | Directory | Package | Today |
 |---|---|---|
-| `sheriff/` | `sheriff`: the engine | The 0.2 engine: generators (also by type), `property`, `forAll1`–`forAll4`, `law1`–`law4`, `checkProperty`, `stateful` (with swarm testing and fixed steps), exhaustive mode, explicit examples, `target`, `deadline`, the failure database, shrinking, reproduce strings, JSON records, `assume`/`note`/`collect`/`classify`/`cover` and health checks. The README maps every kiri_check and glados call to sheriff. The two agent skills in `skills/` (A18). One example per pattern in `example/`, copied into the skill, and the record's JSON Schema in `doc/schema/` (A17). Exports only what works (D33). SDK floor `^3.5.0` (D30). |
+| `sheriff/` | `sheriff`: the engine | The 0.3 engine: generators (also by type), `property`, `forAll1`–`forAll4`, `law1`–`law4`, `checkProperty`, `stateful` (with swarm testing and fixed steps), exhaustive mode, explicit examples, `target`, `deadline`, the failure database, shrinking, reproduce strings, JSON records, `assume`/`note`/`collect`/`classify`/`cover` and health checks. The README maps every kiri_check and glados call to sheriff. The two agent skills in `skills/` (A18). One example per pattern in `example/`, copied into the skill, and the record's JSON Schema in `doc/schema/` (A17). Exports only what works (D33). SDK floor `^3.5.0` (D30). |
 | `deputy/` | `deputy`: the agent-driven CLI | Every v0.1 command works: `init` (with `--skills`), `doctor`, `scan`, `brief`, `generate`, `verify` and `approve`, each with `--json` and coded errors. `prove` is stretch. |
 | `examples/cart/` | `cart`: small package with planted bugs (spec §9) | Four files with planted bugs. The prepared properties in `properties/` fail on purpose, so they stay out of `test/`; `test/` checks their counterexamples. `properties/README.md` is a spoiler. |
 | (not created yet) | `sheriff_flutter`: widget properties | |

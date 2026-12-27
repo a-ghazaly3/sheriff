@@ -1,7 +1,15 @@
-## Unreleased
+## 0.3.0 (2026-12-27)
 
-Gaps found moving the connect Retail suite to sheriff (P8, G1–G7 in
+Goes with sheriff 0.3.0, installed with `--git-ref v0.3.0`. The gaps found
+moving the connect Retail suite to sheriff (P8, G1–G7 in
 `docs/PLAN-0.2.md`).
+
+- `deputy init` pins sheriff at `v0.3.0` by default.
+- The brief embeds sheriff 0.3.0's API sheet and patterns, so agents write
+  postconditions with `sut`, name outcomes with `outcome:` and `cover:`, and
+  use `dates`, `decimals` and `package:sheriff/flutter.dart`.
+- A `deputy.lock` from 0.2 keeps working: `verify` locks its unchanged
+  entries again with fingerprint version 2.
 
 - **The lock finds more properties.** A property with an interpolated name
   (`'$name …'` in a loop) is found by a pattern and the line it ran from, so
