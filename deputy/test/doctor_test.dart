@@ -463,13 +463,9 @@ void main() {
     test('warns when git ignores deputy.lock, as a *.lock rule does', () async {
       final dir = readyPackage();
       writeFiles(dir, {'.gitignore': '.dart_tool/\n.sheriff/\n*.lock\n'});
-      await Process.run('git', [
-        'commit',
-        '-qam',
-        'Ignore lock files',
-      ], workingDirectory: dir.path);
+      git(dir, ['commit', '-qam', 'Ignore lock files']);
       final run = await _doctor(dir);
-      expect(run.exitCode, 0);
+      expect(run.exitCode, 0, reason: run.stdout);
       final check = _check(run, 'lock');
       expect(check['status'], 'warn');
       expect(check['hint'], contains('`!deputy.lock`'));
