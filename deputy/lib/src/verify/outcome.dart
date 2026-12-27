@@ -210,6 +210,9 @@ class VerifyOutcome {
               'seed': record.seed,
               'failure': record.failure?.toJson(),
               'healthCheck': record.healthCheck,
+              'reach': record.reach,
+              'warnings': record.warnings,
+              'statistics': record.statistics,
             },
       // A property's error is in its failure. A plain test's is here, and
       // so is one that came after a property held (it failed later).

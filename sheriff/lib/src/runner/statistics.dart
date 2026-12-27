@@ -1,8 +1,9 @@
+import '../core/action_tally.dart';
 import '../core/case.dart';
 import '../report/format.dart';
 
-/// What `collect`, `classify` and `cover` recorded over a run's valid cases
-/// (spec §4.2).
+/// What `collect`, `classify` and `cover` recorded over a run's valid cases,
+/// and what each stateful action did (spec §4.2).
 ///
 /// Only valid cases count: rejected cases, cases that overran, and the
 /// failing case don't.
@@ -12,7 +13,7 @@ final class Statistics {
   final Map<String, int> _classify = {};
   final Map<String, ({double percent, int hits})> _cover = {};
   final Map<String, double> _target = {};
-  final Map<String, ({int ran, int disabled})> _actions = {};
+  final Map<String, ActionTally> _actions = {};
 
   /// How many valid cases were added.
   int get cases => _cases;
@@ -21,13 +22,8 @@ final class Statistics {
   void add(ConcreteTestCase t) {
     _cases++;
     t.targets.forEach(noteTarget);
-    for (final MapEntry(key: name, value: (:ran, :disabled))
-        in t.actions.entries) {
-      final before = _actions[name] ?? (ran: 0, disabled: 0);
-      _actions[name] = (
-        ran: before.ran + ran,
-        disabled: before.disabled + disabled,
-      );
+    for (final MapEntry(key: name, value: tally) in t.actions.entries) {
+      _actions.putIfAbsent(name, () => ActionTally.like(tally)).add(tally);
     }
     for (final (:label, :value) in t.collected) {
       final counts = _collect.putIfAbsent(label, () => {});
@@ -87,6 +83,66 @@ final class Statistics {
     ].join('\n');
   }
 
+  /// The stateful health-check message, or `null` when every random action
+  /// ran and every outcome an action covers came out at enough of its steps
+  /// (spec §3.4).
+  String? actionFailure() {
+    final dead = [
+      for (final MapEntry(key: name, value: tally) in _actions.entries)
+        if (tally.random &&
+            tally.ran == 0 &&
+            tally.enabled == 0 &&
+            tally.disabled > 0)
+          (name: name, steps: tally.disabled),
+    ];
+    final short = [
+      for (final MapEntry(key: name, value: tally) in _actions.entries)
+        for (final MapEntry(key: outcome, value: percent)
+            in tally.cover.entries)
+          if ((tally.outcomes[outcome] ?? 0) < tally.needed(percent))
+            (name: name, outcome: outcome, tally: tally, percent: percent),
+    ];
+    if (dead.isEmpty && short.isEmpty) return null;
+    return [
+      for (final (:name, :steps) in dead)
+        "action('${_escape(name)}') never ran: its precondition was false at "
+            'all ${grouped(steps)} steps of ${grouped(_cases)} '
+            '${_cases == 1 ? 'case' : 'cases'}.',
+      for (final (:name, :outcome, :tally, :percent) in short)
+        "action('${_escape(name)}') came out '${_escape(outcome)}' at "
+            '${grouped(tally.outcomes[outcome] ?? 0)} of '
+            '${grouped(tally.ran)} steps, and needs '
+            '${grouped(tally.needed(percent))} (cover: '
+            "{'${_escape(outcome)}': ${_number(percent)}}).",
+      'Add steps that lead there, for example an action that sets up what '
+          '${dead.length + short.length == 1 ? 'it needs' : 'they need'}:',
+      "    action('prepare', run: (sut, _) => ..., update: (model, _) => ...)",
+    ].join('\n');
+  }
+
+  /// An action that ran at this many steps or more, all with one outcome,
+  /// gets a warning that it never came out another way.
+  static const oneOutcomeSteps = 10;
+
+  /// What a passing run should still be told: actions that were enabled but
+  /// never picked, and actions that named the same outcome at every step.
+  List<String> get warnings => [
+        for (final MapEntry(key: name, value: tally) in _actions.entries)
+          if (tally.random && tally.ran == 0 && tally.enabled > 0)
+            "action('${_escape(name)}') never ran, though it was enabled at "
+                '${grouped(tally.enabled)} '
+                '${tally.enabled == 1 ? 'step' : 'steps'}: run more cases '
+                'or steps.'
+          else if (tally.hasOutcome &&
+              tally.ran >= oneOutcomeSteps &&
+              tally.outcomes.length == 1)
+            "action('${_escape(name)}') came out "
+                "'${_escape(tally.outcomes.keys.single)}' at all "
+                '${grouped(tally.ran)} steps that ran it. If it can come out '
+                'another way, add steps where it does, and cover them: '
+                "cover: {'<other outcome>': 5}.",
+      ];
+
   /// The record's `statistics` object: for each `collect` label, how many
   /// times each value was collected, as `{"length": {"0": 12, "1": 30}}`.
   Map<String, Object?> toJson() => <String, Object?>{
@@ -110,10 +166,38 @@ final class Statistics {
         // Only for a stateful property.
         if (_actions.isNotEmpty)
           'actions': <String, Object?>{
-            for (final MapEntry(key: name, value: (:ran, :disabled))
-                in _actions.entries)
-              name: <String, Object?>{'ran': ran, 'disabled': disabled},
+            for (final MapEntry(key: name, value: tally) in _actions.entries)
+              name: _actionJson(tally),
           },
+        if (warnings case final warnings when warnings.isNotEmpty)
+          'warnings': warnings,
+      };
+
+  static Map<String, Object?> _actionJson(ActionTally tally) =>
+      <String, Object?>{
+        'ran': tally.ran,
+        'enabled': tally.enabled,
+        'disabled': tally.disabled,
+        if (tally.hasOutcome) 'outcomes': _outcomes(tally),
+        if (tally.cover.isNotEmpty)
+          'cover': <Object?>[
+            for (final MapEntry(key: outcome, value: percent)
+                in tally.cover.entries)
+              <String, Object?>{
+                'outcome': outcome,
+                'percent': percent,
+                'steps': tally.outcomes[outcome] ?? 0,
+                'met': (tally.outcomes[outcome] ?? 0) >= tally.needed(percent),
+              },
+          ],
+      };
+
+  /// Each outcome's count, in the order they first came out, then each
+  /// covered outcome that never did, at 0.
+  static Map<String, int> _outcomes(ActionTally tally) => {
+        ...tally.outcomes,
+        for (final outcome in tally.cover.keys)
+          if (!tally.outcomes.containsKey(outcome)) outcome: 0,
       };
 
   /// The lines a verbose passing run prints after its wording, one per
@@ -130,13 +214,27 @@ final class Statistics {
               '(needs ${grouped(_needed(percent))})',
         for (final MapEntry(key: label, value: best) in _target.entries)
           '  target $label: ${_number(best)}',
-        for (final MapEntry(key: name, value: (:ran, :disabled))
-            in _actions.entries)
-          '  action $name: ran ${grouped(ran)} '
-              '${ran == 1 ? 'time' : 'times'}'
-              '${disabled == 0 ? '' : ', disabled at ${grouped(disabled)} '
-                  '${disabled == 1 ? 'step' : 'steps'}'}',
+        for (final MapEntry(key: name, value: tally) in _actions.entries)
+          '  action $name: ran ${grouped(tally.ran)} '
+              '${tally.ran == 1 ? 'time' : 'times'}'
+              '${tally.disabled == 0 ? '' : ', disabled at '
+                  '${grouped(tally.disabled)} '
+                  '${tally.disabled == 1 ? 'step' : 'steps'}'}'
+              '${tally.hasOutcome ? ': ${_outcomeText(tally)}' : ''}',
+        for (final warning in warnings) '  warning: $warning',
       ];
+
+  /// The outcomes of [tally] as `refused 203, accepted 14 (needs 11)`.
+  static String _outcomeText(ActionTally tally) => [
+        for (final MapEntry(key: outcome, value: count)
+            in _outcomes(tally).entries)
+          '$outcome ${grouped(count)}${_needs(tally, outcome)}',
+      ].join(', ');
+
+  static String _needs(ActionTally tally, String outcome) {
+    final percent = tally.cover[outcome];
+    return percent == null ? '' : ' (needs ${grouped(tally.needed(percent))})';
+  }
 }
 
 /// [value] without a trailing `.0` when it's whole, such as `10` or `2.5`.

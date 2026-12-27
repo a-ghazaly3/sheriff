@@ -38,7 +38,9 @@ abstract final class Action<M, S> {
 typedef StatefulAction<M, S> = Action<M, S>;
 
 /// Makes an [Action] for a [Behaviour] with model [M] and system under test
-/// (SUT) [S]. [A] is the type of the action's arguments.
+/// (SUT) [S]. [A] is the type of the action's arguments, and [R] the type
+/// of what [run] returns, which [postcondition] and [outcome] get as
+/// `result`.
 ///
 /// One step that picks this action runs like this:
 ///
@@ -56,8 +58,28 @@ typedef StatefulAction<M, S> = Action<M, S>;
 ///    system under test, failing the way a test does, by throwing. It may be
 ///    `async`. It gets the SUT after the step, so it can check state that
 ///    [run] doesn't return.
+/// 6. [outcome], when given, names how the step came out, such as
+///    `'accepted'` or `'refused'`, from the same values as [postcondition].
+///    sheriff counts each outcome over the run's steps.
 ///
 /// Then every invariant of the behaviour is checked.
+///
+/// A property that passes says nothing about which branches its steps took:
+/// a form whose every submit was refused passes as well as one that accepted
+/// some. Name the outcomes, and [cover] asks for a share of the action's
+/// steps for each, as a percentage. When the run's steps don't reach it, the
+/// property fails with a health check that says how many steps it needs:
+///
+/// ```dart
+/// action('submit',
+///     run: (sut, _) => sut.submit(),
+///     outcome: (model, sut, _, result) =>
+///         sut.state.accepted ? 'accepted' : 'refused',
+///     cover: {'accepted': 5, 'refused': 5})
+/// ```
+///
+/// An action that ran at 10 steps or more, all with the same outcome, is
+/// listed as a warning in the JSON record and in verbose output.
 ///
 /// ```dart
 /// action('push',
@@ -78,16 +100,31 @@ typedef StatefulAction<M, S> = Action<M, S>;
 /// ```
 ///
 /// It's a function, not an `Action` constructor, so that Dart infers [A]
-/// from [args]: inside a `List<Action<M, S>>`, the argument types of a
-/// constructor call would be inferred from the list instead.
-Action<M, S> action<M, S, A>(
+/// from [args] and [R] from [run]: inside a `List<Action<M, S>>`, the
+/// argument types of a constructor call would be inferred from the list
+/// instead. So `result` has [run]'s type, also when [run] is `async`, and a
+/// [run] can return a record to hand [postcondition] more than one value,
+/// such as the state before the step and after it:
+///
+/// ```dart
+/// action('submit',
+///     run: (sut, _) {
+///       final before = sut.state.count;
+///       sut.submit();
+///       return (before: before, after: sut.state.count);
+///     },
+///     postcondition: (model, sut, _, result) =>
+///         expect(result.after, result.before + 1))
+/// ```
+Action<M, S> action<M, S, A, R>(
   String name, {
   bool Function(M model)? precondition,
   A Function(TestCase t)? args,
-  required FutureOr<Object?> Function(S sut, A args) run,
+  required FutureOr<R> Function(S sut, A args) run,
   FutureOr<void> Function(M model, A args)? update,
-  FutureOr<void> Function(M model, S sut, A args, Object? result)?
-      postcondition,
+  FutureOr<void> Function(M model, S sut, A args, R result)? postcondition,
+  String Function(M model, S sut, A args, R result)? outcome,
+  Map<String, double> cover = const {},
 }) {
   if (name.trim().isEmpty) {
     misuse(
@@ -96,6 +133,23 @@ Action<M, S> action<M, S, A>(
       "action('pop', run: (sut, _) => sut.pop())",
     );
   }
+  if (cover.isNotEmpty && outcome == null) {
+    misuse(
+      "action('$name') asks to cover outcomes ${cover.keys.join(', ')}, and "
+          'has no outcome to name them. Name each step\'s outcome:',
+      "action('$name', ..., outcome: (model, sut, args, result) => "
+          "result == null ? 'refused' : 'accepted', cover: {...})",
+    );
+  }
+  for (final MapEntry(key: label, value: percent) in cover.entries) {
+    if (label.trim().isEmpty || !(percent > 0 && percent <= 100)) {
+      misuse(
+        "action('$name', cover: {'$label': $percent}): each outcome needs a "
+            'name and a percentage of the steps, above 0 and at most 100.',
+        "action('$name', ..., cover: {'accepted': 5})",
+      );
+    }
+  }
   if (args == null && null is! A) {
     misuse(
       "action('$name') takes arguments of type $A, and has no args to draw "
@@ -103,37 +157,42 @@ Action<M, S> action<M, S, A>(
       "action('$name', args: (t) => t.draw(integers(), label: 'x'), ...)",
     );
   }
-  return ActionImpl<M, S, A>(
+  return ActionImpl<M, S, A, R>(
     name,
     precondition: precondition,
     args: args,
     run: run,
     update: update,
     postcondition: postcondition,
+    outcome: outcome,
+    cover: cover,
   );
 }
 
 /// The [Action] that [action] makes, with the calls the stateful runner
 /// needs.
 ///
-/// Its methods take and return the arguments as `Object?`, and cast them to
-/// [A] inside, so the runner can hold actions of different argument types in
-/// one list.
-final class ActionImpl<M, S, A> extends Action<M, S> {
+/// Its methods take and return the arguments and the result as `Object?`,
+/// and cast them to [A] and [R] inside, so the runner can hold actions of
+/// different types in one list.
+final class ActionImpl<M, S, A, R> extends Action<M, S> {
   /// An action called [name] made of the given functions.
   const ActionImpl(
     this.name, {
     required bool Function(M model)? precondition,
     required A Function(TestCase t)? args,
-    required FutureOr<Object?> Function(S sut, A args) run,
+    required FutureOr<R> Function(S sut, A args) run,
     required FutureOr<void> Function(M model, A args)? update,
-    required FutureOr<void> Function(M model, S sut, A args, Object? result)?
+    required FutureOr<void> Function(M model, S sut, A args, R result)?
         postcondition,
+    String Function(M model, S sut, A args, R result)? outcome,
+    this.cover = const {},
   })  : _precondition = precondition,
         _args = args,
         _run = run,
         _update = update,
         _postcondition = postcondition,
+        _outcome = outcome,
         super._();
 
   @override
@@ -141,10 +200,18 @@ final class ActionImpl<M, S, A> extends Action<M, S> {
 
   final bool Function(M model)? _precondition;
   final A Function(TestCase t)? _args;
-  final FutureOr<Object?> Function(S sut, A args) _run;
+  final FutureOr<R> Function(S sut, A args) _run;
   final FutureOr<void> Function(M model, A args)? _update;
-  final FutureOr<void> Function(M model, S sut, A args, Object? result)?
+  final FutureOr<void> Function(M model, S sut, A args, R result)?
       _postcondition;
+  final String Function(M model, S sut, A args, R result)? _outcome;
+
+  /// For each outcome to cover, the percentage of the action's steps that
+  /// need it.
+  final Map<String, double> cover;
+
+  /// Whether the action names its outcome.
+  bool get hasOutcome => _outcome != null;
 
   /// Whether the action may run on [model]: its precondition, or `true`.
   bool enabled(M model) => _precondition?.call(model) ?? true;
@@ -167,7 +234,11 @@ final class ActionImpl<M, S, A> extends Action<M, S> {
     Object? args,
     Object? result,
   ) =>
-      _postcondition?.call(model, sut, args as A, result);
+      _postcondition?.call(model, sut, args as A, result as R);
+
+  /// The step's outcome, or `null` when the action names none.
+  String? outcomeOf(M model, S sut, Object? args, Object? result) =>
+      _outcome?.call(model, sut, args as A, result as R);
 
   @override
   String toString() => "action('$name')";

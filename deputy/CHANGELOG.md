@@ -20,6 +20,11 @@ Gaps found moving the connect Retail suite to sheriff (P8, G1–G7 in
   naming the members to run it in.
 - `deputy doctor --for verify` checks only what `verify` needs (no git, no
   agent).
+- **Reach and warnings.** `verify --json`, the report and the human output
+  give each property's `statistics` as sheriff printed them, its `reach`
+  (how a stateful property's actions came out, such as `submit: 203
+  refused, 14 accepted`) and its `warnings` (sheriff's, plus any `classify`
+  label or action that stayed at 0). The verdict wording is unchanged.
 
 ## 0.2.0 (2026-12-27)
 

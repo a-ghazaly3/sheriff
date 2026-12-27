@@ -418,7 +418,7 @@ Future<void> _run(
     }
   }
 
-  final uncovered = statistics.coverFailure();
+  final uncovered = statistics.coverFailure() ?? statistics.actionFailure();
   if (uncovered != null) {
     _health(
       resolved: resolved,

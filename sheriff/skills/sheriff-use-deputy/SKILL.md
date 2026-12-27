@@ -111,7 +111,7 @@ Flutter package) and say that verify didn't run.
 
 | Exit | Meaning | What to do |
 |---|---|---|
-| 0 | everything ran, and every test passed | Report each property's `wording`. Done. |
+| 0 | everything ran, and every test passed | Read each property's `warnings` first: an action that never ran, or always came out one way, left part of the behaviour untested. Add the steps that reach it (and an `outcome` with `cover`), then rerun. Then report each property's `wording`, with its `reach`. |
 | 1 | a test failed | Each failed property with a `failure` found a counterexample: report it, don't change it. Status `healthCheck` is a test problem: apply the fix in `property.healthCheck` and rerun. A plain `test` that failed: read its `error`. |
 | 2 | the tests don't compile or load | Fix the test files from `diagnostics` and `loadErrors`, then rerun. 2 wins over 1: failures can be listed too. |
 | 3 | a guard or property-lock violation | Read `error.code` ([The property lock](#the-property-lock)). Usually a locked property changed: put it back as `deputy.lock` holds it. |
@@ -173,6 +173,11 @@ Trimmed to what you act on:
   health check's message, with its fix as code.
 - `wording` is sheriff's verdict sentence for a passing property, such as
   `held on 100 random cases (seed 4f2a9c11). …`. Quote it as it is.
+- `reach` says, for a stateful property, how each action's steps came out, such as
+  `submit: 203 refused, 14 accepted`. A verdict means little for the outcomes that never came
+  out: report it with the wording.
+- `warnings` lists what a passing property left untested: an action that never ran, one whose
+  every step came out the same way, or a `classify` label that held in no case.
 - `diagnostics` are analyzer errors and `loadErrors` are compile or load errors, each with a file
   and line.
 - An error, from any command, is a `deputy.error/1` document instead, with the fix in `hint`:

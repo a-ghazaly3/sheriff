@@ -530,6 +530,28 @@ void main() {
   through a `TestCase`, `run` on the system under test, `update` on the model,
   and an optional `postcondition` on `run`'s result, the updated model and the
   system under test as the step left it (`(model, sut, args, result)`).
+  `result` has the type `run` returns, which Dart infers, also for an
+  `async` `run`. To check the state before the step as well, return a record
+  from `run`, such as `(before: before, after: sut.state)`, and read
+  `result.before` in the postcondition.
+- A property can pass without its checks ever running: if every submit is
+  refused, nothing that follows an accepted submit is tested. An action whose
+  step can go more than one way names its `outcome`, from the same values as
+  the postcondition, and `cover` asks for a share of its steps for each:
+
+  ```dart
+  action('submit',
+      run: (sut, _) => sut.submit(),
+      outcome: (model, sut, _, accepted) =>
+          accepted ? 'accepted' : 'refused',
+      cover: {'accepted': 10, 'refused': 10})
+  ```
+
+  When the run's steps don't reach an outcome, the property fails with a
+  health check that says how many steps it needs. So does an action whose
+  precondition was never true. Without `cover`, an action that came out one
+  way at every step is a warning in the JSON record and in a verbose run,
+  which also counts each action's steps and outcomes.
 - Every `Invariant` is checked before the first step and after every step.
 - Values that later actions need, such as ids, go through a `Pool`: `run` adds
   them, and a later action's `args` draws them with `pool.draw()` or

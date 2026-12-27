@@ -198,8 +198,10 @@ void main() => stateful('TodoList matches its model', TodoBehaviour());
   with the updated model; to compare with a value the model drops, keep it in the model during
   `update`. It also gets the SUT as the step left it: check state there rather than returning
   it from `run`. Invariants run after it.
-- A behaviour can pass without testing anything, when an action never succeeds. Cover what
-  matters from `run`: `TestCase.current.cover(10, accepted, 'submit accepted')`.
+- A behaviour can pass without testing anything, when an action never succeeds. Every action
+  whose step can go more than one way names its outcome and covers each:
+  `outcome: (model, sut, _, ok) => ok ? 'accepted' : 'refused', cover: {'accepted': 10, 'refused': 10}`.
+  `result` (here `ok`) has `run`'s type: Dart infers it, so never cast it.
 - `precondition` guards actions that need a non-empty model or pool. Without one, a draw from an
   empty pool throws with the precondition to add.
 - `Settings(maxSteps: 20)` shortens sequences (default 50). Random cases run near `maxSteps`
@@ -249,7 +251,9 @@ the law. There are three ([api.md](references/api.md#failures) has the detail):
 - **too many rejected cases**: replace the `where` or `assume` it names with a bounded
   generator, e.g. `integers(min: 1)`;
 - **cases too large**: bound the draw it names (`maxLength: 3`), or lower `maxSteps`;
-- **coverage not met**: a `t.cover(...)` held in too few cases; draw more of those cases.
+- **coverage not met**: a `t.cover(...)` held in too few cases, or an action's covered outcome
+  came out at too few steps, or its precondition was never true; draw more of those cases, or
+  add an action that leads there. Never remove the `cover`.
 
 To see what a run drew, `t.collect(value, label: …)` and `t.classify(condition, label)` count
 the cases, and `t.cover(percent, condition, label)` fails the health check when a kind of case

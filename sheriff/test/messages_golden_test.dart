@@ -448,13 +448,15 @@ void main() {
 
     test('an action without a name or without args gives the call', () {
       expect(
-        _misuse(() => action<int, int, Object?>(' ', run: (sut, _) => null)),
+        _misuse(() =>
+            action<int, int, Object?, Object?>(' ', run: (sut, _) => null)),
         'action was given an empty name. The failure report names each step '
         'by its action.\n'
         "    action('pop', run: (sut, _) => sut.pop())",
       );
       expect(
-        _misuse(() => action<int, int, int>('push', run: (sut, _) => null)),
+        _misuse(() =>
+            action<int, int, int, Object?>('push', run: (sut, _) => null)),
         "action('push') takes arguments of type int, and has no args to "
         'draw them. Draw them in args:\n'
         "    action('push', args: (t) => t.draw(integers(), label: 'x'), ...)",

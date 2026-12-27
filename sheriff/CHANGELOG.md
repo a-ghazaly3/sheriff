@@ -8,11 +8,21 @@ Gaps found moving the connect Retail suite to sheriff (P8, G8–G13 in
   the system under test, such as a cubit's last state. Add `sut` as the
   second parameter: `postcondition: (model, sut, args, result) { … }` (D47).
 - **Actions that never ran show up.** A `stateful` record has
-  `statistics.actions`, how many steps ran each action and how many turned
-  it down by precondition, and `Verbosity.verbose` prints them.
-  `TestCase.current` gives `cover` and `classify` to `run` and
-  postconditions, so a property can require that an action succeeds often
-  enough (D48).
+  `statistics.actions`: how many steps ran each action, at how many it was
+  enabled or disabled, and how they came out. `Verbosity.verbose` prints
+  them. An action in `actions` whose precondition was never true fails a
+  health check (D48).
+- **Outcomes.** `action()` takes `outcome:`, which names how a step came out
+  (`'accepted'`, `'refused'`), and `cover:`, a share of the action's steps
+  for each outcome: `cover: {'accepted': 10}`. A run whose steps don't reach
+  it fails with a health check. Without `cover`, an action that came out one
+  way at every step is listed in the record's `statistics.warnings` (D48).
+- **Typed results.** `action` infers `R`, the type `run` returns, so a
+  postcondition's or outcome's `result` has that type instead of
+  `Object?`: no casts. A `run` can return a record, such as
+  `(before: before, after: sut.state)`, to check the state before the step.
+  Breaking only for a call that writes its type arguments:
+  `action<M, S, A>(…)` becomes `action<M, S, A, R>(…)` (D49).
 - **`package:sheriff/flutter.dart`** exports everything but `Action`, which
   Flutter's widgets library also exports, and names it `StatefulAction`, so
   Flutter test files need no `hide Action` (D38).

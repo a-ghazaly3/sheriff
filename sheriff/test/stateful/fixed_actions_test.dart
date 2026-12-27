@@ -95,11 +95,21 @@ void main() {
   });
 
   test('a fixed action whose precondition is false is skipped', () async {
-    await runStateful(
-      description: 'no open',
-      behaviour: AccountBehaviour(skipOpen: true),
-      settings: const Settings(seed: 1, runs: 20),
-      overrides: const SheriffOverrides(),
+    // With open skipped, deposit's precondition is never true, so the run
+    // ends with the health check for an action that never ran.
+    await expectLater(
+      runStateful(
+        description: 'no open',
+        behaviour: AccountBehaviour(skipOpen: true),
+        settings: const Settings(seed: 1, runs: 20),
+        overrides: const SheriffOverrides(),
+      ),
+      throwsA(isA<HealthCheckFailure>().having(
+        (e) => e.message,
+        'message',
+        startsWith("action('deposit') never ran: its precondition was false "
+            'at all 1,000 steps of 20 cases.'),
+      )),
     );
   });
 

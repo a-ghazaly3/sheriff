@@ -57,7 +57,7 @@ deputy ones change the lock file and the CLI.
 | G5 | No way to say a failure is the property's mistake | yes | `deputy triage <id> bug\|wrong-property <reason>`, shown in the report; clearing still needs `approve` or a fix (D46) |
 | G6 | `deputy init` at a workspace root sets up the wrong package | yes | A coded error, `package.workspace_root`, lists the members and the command to run in one |
 | G7 | `deputy doctor` exits 4 on the git check though verifying doesn't need git | yes | `deputy doctor --for verify` checks only what `verify` needs |
-| G8 | A stateful property passes though an action never ran | yes | Per-action counts in the record and the verbose report, and `TestCase.current` for `cover` in `run` and postconditions (D48) |
+| G8 | A stateful property passes though an action never ran, or never came out the way the checks need (every submit refused) | yes | Per-action counts in the record and the verbose report; `outcome:` and `cover:` on `action()`, with a health check; a health check for an action whose precondition is never true; warnings for one-outcome actions, which deputy passes on (D48) |
 | G9 | A postcondition can't see the SUT | yes | Postconditions take `(model, sut, args, result)` (D47), a breaking change from 0.2 |
 | G10 | Flutter's `Action` clashes with sheriff's | yes | `package:sheriff/flutter.dart` hides `Action` and names it `StatefulAction` (D38) |
 | G11 | No fake clock for code that waits | yes | A README recipe with `fake_async` now; F1 below for built-in support |

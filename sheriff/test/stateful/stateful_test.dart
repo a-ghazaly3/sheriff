@@ -538,11 +538,11 @@ void main() {
 
     test('an action with an empty name, or arguments but no args', () {
       expect(
-        () => action<int, int, Object?>('', run: (sut, _) => null),
+        () => action<int, int, Object?, Object?>('', run: (sut, _) => null),
         throwsA(isA<MisuseError>()),
       );
       expect(
-        () => action<int, int, int>('add', run: (sut, by) => null),
+        () => action<int, int, int, Object?>('add', run: (sut, by) => null),
         throwsA(isA<MisuseError>().having(
           (e) => '${e.message}',
           'message',
@@ -934,7 +934,7 @@ final class _StoreBehaviour extends Behaviour<_StoreModel, _Store> {
             },
             update: (model, name) {},
             postcondition: (model, sut, name, result) {
-              model.live.add(result! as int);
+              model.live.add(result);
             }),
         action('lookup',
             precondition: guardLookup ? (_) => !ids.isEmpty : null,

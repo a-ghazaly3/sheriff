@@ -107,6 +107,8 @@ class VerifyReport {
                   'status': t.status.json,
                   'verdict': t.record?.verdict,
                   'wording': t.record?.wording,
+                  'reach': t.record?.reach,
+                  'warnings': t.record?.warnings ?? const <String>[],
                 },
             ],
           },
@@ -249,6 +251,10 @@ class VerifyReport {
         ': ${verdict ?? t.status.json}'
         '${wording == null ? '' : '. $wording'}',
       );
+      if (t.record?.reach case final reach?) out.writeln('  - Reach: $reach');
+      for (final warning in t.record?.warnings ?? const <String>[]) {
+        out.writeln('  - Warning: $warning');
+      }
     }
     out.writeln();
 
