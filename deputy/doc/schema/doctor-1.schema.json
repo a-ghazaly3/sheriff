@@ -4,7 +4,7 @@
   "title": "deputy.doctor/1",
   "description": "What `deputy doctor --json` prints on stdout: every check, in a fixed order. deputy exits with 4 when a check failed (blocked is true), and with 0 otherwise.",
   "type": "object",
-  "required": ["schema", "package", "agent", "checks", "summary", "blocked"],
+  "required": ["schema", "package", "agent", "for", "checks", "summary", "blocked"],
   "additionalProperties": false,
   "properties": {
     "schema": { "const": "deputy.doctor/1" },
@@ -29,16 +29,21 @@
       "description": "The agent deputy.yaml configures (claude without one), or null when deputy.yaml is invalid.",
       "enum": ["claude", "print", "custom", null]
     },
+    "for": {
+      "description": "What `--for` asked to check the setup for: `verify` (no agent runs, so git and the agent CLI are skipped) or `generate`. Null without --for: the configured agent decides.",
+      "enum": ["generate", "verify", null]
+    },
     "checks": {
       "type": "array",
-      "minItems": 8,
-      "maxItems": 8,
+      "minItems": 9,
+      "maxItems": 9,
       "prefixItems": [
         { "$ref": "#/$defs/check", "properties": { "id": { "const": "dart" } } },
         { "$ref": "#/$defs/check", "properties": { "id": { "const": "flutter" } } },
         { "$ref": "#/$defs/check", "properties": { "id": { "const": "config" } } },
         { "$ref": "#/$defs/check", "properties": { "id": { "const": "sheriff" } } },
         { "$ref": "#/$defs/check", "properties": { "id": { "const": "git" } } },
+        { "$ref": "#/$defs/check", "properties": { "id": { "const": "lock" } } },
         { "$ref": "#/$defs/check", "properties": { "id": { "const": "agent" } } },
         { "$ref": "#/$defs/check", "properties": { "id": { "const": "skills" } } },
         { "$ref": "#/$defs/check", "properties": { "id": { "const": "lean" } } }
@@ -69,7 +74,7 @@
       "properties": {
         "id": {
           "description": "Which check. The ids and their order are stable.",
-          "enum": ["dart", "flutter", "config", "sheriff", "git", "agent", "skills", "lean"]
+          "enum": ["dart", "flutter", "config", "sheriff", "git", "lock", "agent", "skills", "lean"]
         },
         "status": {
           "description": "ok: nothing to fix. warn: worth fixing, but it blocks no run. fail: it blocks a run. skipped: the check doesn't apply (Flutter for a Dart package, Lean without proofs/).",

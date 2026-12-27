@@ -115,7 +115,12 @@ class ApproveCommand extends DeputyCommand {
     if (current == null) {
       lock.entries.remove(id);
     } else {
-      lock.entries[id] = entry.withSource(current);
+      // Locked as a new entry would be: by its call when deputy finds it
+      // (also an entry that was locked whole file), with the current
+      // fingerprint.
+      lock.entries[id] = entry.withSource(
+        latestSource(package.root, entry) ?? current,
+      );
     }
     lock.write(package.root);
     return ApproveResult(

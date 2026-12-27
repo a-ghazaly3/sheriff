@@ -31,11 +31,94 @@ void main() {
         "'decode undoes \${'encode'}'",
       );
       const name = 'encode and decode decode undoes encode';
-      expect(findProperty(interpolated, name: name), isNull);
       final found = findProperty(interpolated, name: name, line: 10)!;
       expect(found.source, contains('forAll1('));
       // A plain name that differs is another property, whatever the line.
       expect(findProperty(codec, name: 'something else', line: 10), isNull);
+    });
+
+    test('finds a property whose name isn\'t a plain string without its '
+        'line, by reading the name as a pattern', () {
+      const file = r"""
+import 'package:sheriff/sheriff.dart';
+
+void main() {
+  group('recipients', () {
+    for (final name in ['iban', 'phone']) {
+      forAll1('$name rejects blanks', strings(), (s) {});
+    }
+    forAll1('${'all'} trim input', strings(), (s) {});
+  });
+}
+""";
+      // Its file didn't run, so there's no line: one call matches.
+      final found = findProperty(file, name: 'recipients iban rejects blanks')!;
+      expect(found.source, contains(r"forAll1('$name rejects blanks'"));
+      expect(
+        findProperty(
+          file,
+          name: 'recipients phone rejects blanks',
+        )!.fingerprint,
+        found.fingerprint,
+      );
+      expect(findProperty(file, name: 'recipients iban rejects'), isNull);
+      expect(findProperty(file, name: 'other iban rejects blanks'), isNull);
+
+      // Two calls match: the line it was locked at decides.
+      final twice = file.replaceFirst(
+        r"forAll1('${'all'} trim input'",
+        r"forAll1('${'x'} rejects blanks'",
+      );
+      expect(
+        findProperty(twice, name: 'recipients iban rejects blanks'),
+        isNull,
+      );
+      final byLine = findProperty(
+        twice,
+        name: 'recipients iban rejects blanks',
+        lockedLine: 8,
+      )!;
+      expect(byLine.source, contains(r"${'x'} rejects blanks"));
+    });
+
+    test('locks the test around a checkProperty call', () {
+      const file = """
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sheriff/sheriff.dart';
+
+void main() {
+  group('transfer mapper', () {
+    testWidgets('shows the amount', (tester) async {
+      await checkProperty('amount', (t) async {
+        final cents = t.draw(integers(min: 0), label: 'cents');
+        expect(cents, greaterThanOrEqualTo(0));
+      });
+    });
+    test('other', () {
+      expect(1, 1);
+    });
+  });
+}
+""";
+      const name = 'transfer mapper shows the amount';
+      final found = findProperty(file, name: name)!;
+      expect(found.wholeFile, isFalse);
+      expect(found.source, contains("testWidgets('shows the amount'"));
+      expect(found.source, isNot(contains("test('other'")));
+      expect(
+        findProperty(
+          file.replaceFirst('expect(1, 1)', 'expect(2, 2)'),
+          name: name,
+        )!.fingerprint,
+        found.fingerprint,
+      );
+      expect(
+        findProperty(
+          file.replaceFirst('min: 0', 'min: 1'),
+          name: name,
+        )!.fingerprint,
+        isNot(found.fingerprint),
+      );
     });
 
     test('ignores formatting and comments', () {
@@ -141,6 +224,122 @@ void main() {
         findProperty(weakened, name: name)!.fingerprint,
         isNot(before.fingerprint),
       );
+    });
+  });
+
+  group('the fingerprint follows imports', () {
+    const testFile = """
+import 'package:my_app/money.dart';
+import 'package:sheriff/sheriff.dart';
+import 'package:test/test.dart';
+
+import '../support/fakes.dart';
+
+void main() {
+  forAll1('a wallet keeps its cents', integers(), (c) {
+    expect(FakeWallet(c).money.cents, c);
+  });
+}
+""";
+    const fakes = """
+import 'package:my_app/money.dart';
+
+class FakeWallet {
+  FakeWallet(this.cents);
+  final int cents;
+  Money get money => Money(_round(cents));
+}
+
+int _round(int c) => c;
+
+class Unused {}
+""";
+    const money = 'class Money { Money(this.cents); final int cents; }\n';
+    const name = 'a wallet keeps its cents';
+
+    /// The fingerprint of the property when the package holds [files].
+    PropertySource fingerprint(Map<String, String> files) {
+      final dir = package(dartPubspec);
+      writeFiles(dir, {
+        'test/sheriff/wallet_test.dart': testFile,
+        'test/support/fakes.dart': fakes,
+        'lib/money.dart': money,
+        ...files,
+      });
+      return findProperty(
+        readFile(dir, 'test/sheriff/wallet_test.dart')!,
+        name: name,
+        path: 'test/sheriff/wallet_test.dart',
+        libraries: LocalLibraries(dir.path, 'my_app'),
+      )!;
+    }
+
+    test('covers the helpers it uses from other test files', () {
+      final before = fingerprint({});
+      expect(before.version, 2);
+      expect(before.source, contains('// From test/support/fakes.dart:'));
+      expect(before.source, contains('class FakeWallet'));
+      expect(before.source, contains('int _round(int c)'));
+      expect(before.source, isNot(contains('class Unused')));
+      expect(before.source, isNot(contains("import 'package:test/")));
+      for (final changed in [
+        fakes.replaceFirst('Money(_round(cents))', 'Money(0)'),
+        fakes.replaceFirst('=> c;', '=> 0;'),
+      ]) {
+        expect(
+          fingerprint({'test/support/fakes.dart': changed}).fingerprint,
+          isNot(before.fingerprint),
+        );
+      }
+    });
+
+    test('doesn\'t change with what it doesn\'t use: other helpers, other '
+        'imports, the code under test', () {
+      final before = fingerprint({}).fingerprint;
+      for (final files in <Map<String, String>>[
+        {
+          'test/support/fakes.dart': fakes.replaceFirst(
+            'Unused {}',
+            'Unused { int x = 0; }',
+          ),
+        },
+        {
+          'test/sheriff/wallet_test.dart': testFile.replaceFirst(
+            "import '../support/fakes.dart';",
+            "import '../support/fakes.dart';\nimport '../support/other.dart';\n"
+                "import 'package:collection/collection.dart';",
+          ),
+          'test/support/other.dart': 'class Other {}\n',
+        },
+        {'lib/money.dart': '$money\nint fixedBug() => 1;\n'},
+      ]) {
+        expect(fingerprint(files).fingerprint, before, reason: '$files');
+      }
+    });
+
+    test('changes when a used import is swapped for a fake', () {
+      final before = fingerprint({}).fingerprint;
+      final swapped = fingerprint({
+        'test/sheriff/wallet_test.dart': testFile.replaceFirst(
+          "import '../support/fakes.dart';",
+          "import '../support/lenient_fakes.dart';",
+        ),
+        'test/support/lenient_fakes.dart': fakes,
+      });
+      expect(swapped.fingerprint, isNot(before));
+    });
+
+    test('follows a prefixed import', () {
+      final found = fingerprint({
+        'test/sheriff/wallet_test.dart': testFile
+            .replaceFirst(
+              "import '../support/fakes.dart';",
+              "import '../support/fakes.dart' as fakes;",
+            )
+            .replaceFirst('FakeWallet(c)', 'fakes.FakeWallet(c)'),
+      });
+      expect(found.source, contains('class FakeWallet'));
+      expect(found.source, contains("as fakes;"));
     });
   });
 
@@ -587,6 +786,154 @@ void main() {
       expect(run.exitCode, 3);
       expect(run.error['code'], 'lock.invalid');
       expect(run.error['hint'], contains('git checkout -- deputy.lock'));
+    });
+  });
+
+  group('older entries', () {
+    test('verify locks an unchanged version 1 entry, or one locked whole '
+        'file, again as it would lock it now', () async {
+      for (final wholeFile in [false, true]) {
+        final dir = _cart();
+        await _verify(dir, [('failing', 1)]);
+        final id = _idOf(dir, 'properties/codec_test.dart');
+        final lock = _lock(dir);
+        final entry = (lock['properties']! as Map)[id] as Map<String, Object?>;
+        final v2 = entry['fingerprint'];
+        final content = readFile(dir, 'properties/codec_test.dart')!;
+        entry
+          ..remove('fingerprintVersion')
+          ..['scope'] = wholeFile ? 'file' : 'property'
+          ..['fingerprint'] = wholeFile
+              ? wholeFileSource(content).fingerprint
+              : findProperty(
+                  content,
+                  name: entry['name']! as String,
+                  version: 1,
+                )!.fingerprint;
+        writeFiles(dir, {'deputy.lock': jsonEncode(lock)});
+
+        final run = await _verify(dir, [('failing', 1)]);
+        expect(run.exitCode, 1, reason: run.stderr);
+        expect(run.stderr, contains('locked 1 unchanged property again'));
+        final after =
+            (_lock(dir)['properties']! as Map)[id] as Map<String, Object?>;
+        expect(after['fingerprintVersion'], 2);
+        expect(after['scope'], 'property');
+        expect(after['fingerprint'], v2);
+        expect(after['seed'], '00000396');
+      }
+    });
+
+    test('a changed version 1 entry is still a change', () async {
+      final dir = _cart();
+      await _verify(dir, [('failing', 1)]);
+      final id = _idOf(dir, 'properties/codec_test.dart');
+      final lock = _lock(dir);
+      final entry = (lock['properties']! as Map)[id] as Map<String, Object?>;
+      entry
+        ..remove('fingerprintVersion')
+        ..['fingerprint'] = findProperty(
+          readFile(dir, 'properties/codec_test.dart')!,
+          name: entry['name']! as String,
+          version: 1,
+        )!.fingerprint;
+      writeFiles(dir, {
+        'deputy.lock': jsonEncode(lock),
+        'properties/codec_test.dart': _fixture(
+          'codec',
+        ).replaceFirst('lists(integers())', 'lists(integers(min: 0))'),
+      });
+      final run = await _verify(dir, [('failing', 1)]);
+      expect(run.exitCode, 3, reason: run.stderr);
+    });
+  });
+
+  group('triage', () {
+    test('records a classification, and changes nothing else in the '
+        'lock', () async {
+      final dir = _cart();
+      await _verify(dir, [('failing', 1)]);
+      final id = _idOf(dir, 'properties/codec_test.dart');
+      final before = (_lock(dir)['properties']! as Map)[id] as Map;
+
+      final run = await deputy([
+        'triage',
+        id,
+        'wrong-property',
+        'The tolerance is one cent,',
+        'but the property allows none.',
+        '--json',
+      ], directory: dir.path);
+      expect(run.exitCode, 0, reason: run.stderr);
+      expectMatchesSchema(run.json);
+      const triage = {
+        'classification': 'wrong-property',
+        'reason': 'The tolerance is one cent, but the property allows none.',
+      };
+      expect(run.json['triage'], triage);
+      final after = (_lock(dir)['properties']! as Map)[id] as Map;
+      expect(after['triage'], triage);
+      expect({...after}..remove('triage'), {...before}..remove('triage'));
+
+      // The report lists it apart, and it stays locked.
+      final verify = await _verify(dir, [('failing', 1)]);
+      expect(verify.exitCode, 1);
+      final locked = ((verify.json['lock']! as Map)['locked']! as List)
+          .cast<Map<String, Object?>>();
+      expect(locked.singleWhere((e) => e['id'] == id)['triage'], triage);
+      final md = readFile(dir, '.dart_tool/deputy/report.md')!;
+      final section = md.indexOf(
+        '## Failed properties triaged as wrong properties',
+      );
+      expect(section, greaterThan(0));
+      expect(
+        md.indexOf('### encode and decode decode undoes encode'),
+        greaterThan(section),
+      );
+      expect(md, contains('Triaged as wrong-property: The tolerance'));
+      final report =
+          jsonDecode(readFile(dir, '.dart_tool/deputy/report.json')!)
+              as Map<String, Object?>;
+      expectMatchesSchema(report);
+
+      final cleared = await deputy([
+        'triage',
+        id,
+        '--clear',
+        '--json',
+      ], directory: dir.path);
+      expect(cleared.json['triage'], isNull);
+      expect(((_lock(dir)['properties']! as Map)[id] as Map)['triage'], isNull);
+    });
+
+    test('takes an id, a classification and a reason', () async {
+      final dir = _cart();
+      await _verify(dir, [('failing', 1)]);
+      final id = _idOf(dir, 'properties/codec_test.dart');
+      for (final args in [
+        <String>[],
+        [id],
+        [id, 'bug'],
+        [id, 'flaky', 'why'],
+        [id, 'bug', 'why', '--clear'],
+      ]) {
+        final run = await deputy([
+          'triage',
+          ...args,
+          '--json',
+        ], directory: dir.path);
+        expect(run.exitCode, 64, reason: '$args');
+        expect(run.error['code'], 'usage.invalid');
+      }
+      final unknown = await deputy([
+        'triage',
+        'ffffffff',
+        'bug',
+        'why',
+        '--json',
+      ], directory: dir.path);
+      expect(unknown.error['code'], 'lock.unknown_id');
+      expect(unknown.error['hint'], contains(id));
     });
   });
 

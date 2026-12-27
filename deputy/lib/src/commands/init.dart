@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../config.dart';
 import '../errors.dart';
+import '../git.dart';
 import '../host.dart';
 import '../output.dart';
 import '../package.dart';
@@ -155,6 +156,29 @@ class InitCommand extends DeputyCommand {
       configAgent = existingConfig.agent;
     }
 
+    // deputy.lock is committed (spec §10.2), and a `*.lock` rule in
+    // .gitignore would keep it from the team.
+    final ignored = await lockFileIgnored(host.processes, package.root);
+    String? gitignore;
+    if (ignored != null) {
+      gitignore = 'unchanged';
+      if (ignored) {
+        unignoreLock(package.root);
+        gitignore = 'updated';
+        output.log(
+          'deputy: git ignored $lockFile (a `*.lock` rule?), so init added '
+          '`$unignoreLockFile` to .gitignore: commit $lockFile with the tests.',
+        );
+        if (await lockFileIgnored(host.processes, package.root) ?? false) {
+          output.log(
+            'deputy: git still ignores $lockFile: a rule in a parent '
+            'directory or in .git/info/exclude wins. `git check-ignore -v '
+            '$lockFile` shows which.',
+          );
+        }
+      }
+    }
+
     // Last: `skills get` installs from the sheriff pub just resolved.
     final skills = results.flag('skills')
         ? await _SkillsInstaller(this, package).install()
@@ -167,6 +191,7 @@ class InitCommand extends DeputyCommand {
       sheriff: sheriff,
       sheriffCommand: command,
       tests: (existingConfig ?? const DeputyConfig()).tests,
+      gitignore: gitignore,
       skills: skills,
     );
   }
@@ -418,6 +443,7 @@ class InitResult implements CommandResult {
     required this.sheriff,
     required this.sheriffCommand,
     required this.tests,
+    this.gitignore,
     this.skills,
   });
 
@@ -435,9 +461,17 @@ class InitResult implements CommandResult {
   /// What `--skills` did, or null without it.
   final SkillsResult? skills;
 
+  /// `updated` when git ignored `deputy.lock` and init added
+  /// `!deputy.lock` to `.gitignore`, `unchanged` when git didn't ignore it,
+  /// and null outside a git work tree.
+  final String? gitignore;
+
   bool get sheriffAdded => sheriffCommand != null;
   bool get changed =>
-      configCreated || sheriffAdded || (skills?.changed ?? false);
+      configCreated ||
+      sheriffAdded ||
+      gitignore == 'updated' ||
+      (skills?.changed ?? false);
 
   @override
   String get command => 'init';
@@ -462,6 +496,7 @@ class InitResult implements CommandResult {
       'dependency': sheriff.toJson(),
       'command': sheriffCommand,
     },
+    'gitignore': gitignore,
     'skills': skills?.toJson(),
     'changed': changed,
   };
@@ -478,6 +513,9 @@ class InitResult implements CommandResult {
               '`${package.tool} pub add`'
         : 'sheriff: already a dependency (${sheriff.describe()}), '
               '${style.dim('unchanged')}',
+    if (gitignore == 'updated')
+      '.gitignore: ${style.green('updated')} with `$unignoreLockFile`, so '
+          'the property lock is committed',
     ...?skills?.toLines(style),
     changed
         ? 'Next: write sheriff properties under $tests/ and run them with '

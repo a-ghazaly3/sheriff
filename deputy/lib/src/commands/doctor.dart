@@ -12,7 +12,23 @@ import 'deputy_command.dart';
 /// hint for warn and fail. A failed check blocks a run, and doctor then
 /// exits with 4.
 class DoctorCommand extends DeputyCommand {
-  DoctorCommand(super.session);
+  DoctorCommand(super.session) {
+    argParser.addOption(
+      'for',
+      help:
+          'Check only what one command needs. Without it, doctor checks for '
+          'the configured agent.',
+      allowed: [for (final p in DoctorPurpose.values) p.name],
+      allowedHelp: {
+        'generate':
+            '`deputy generate` and `verify --agent`: the agent runs, so git '
+            'must be clean.',
+        'verify':
+            '`deputy verify` without --agent: no agent runs, so git and the '
+            'agent CLI are skipped.',
+      },
+    );
+  }
 
   @override
   String get name => 'doctor';
@@ -32,20 +48,30 @@ class DoctorCommand extends DeputyCommand {
   bool get takesArguments => false;
 
   @override
-  List<String> get examples => ['deputy doctor', 'deputy doctor --json'];
+  List<String> get examples => [
+    'deputy doctor',
+    'deputy doctor --for verify',
+    'deputy doctor --json',
+  ];
 
   @override
   Future<CommandResult> execute() async {
     final package = DartPackage.read(host.workingDirectory);
+    final purpose = switch (argResults!.option('for')) {
+      final String name => DoctorPurpose.values.byName(name),
+      null => null,
+    };
     final doctor = Doctor(
       package: package,
       processes: host.processes,
       environment: host.environment,
+      purpose: purpose,
     );
     final checks = await doctor.run();
     return DoctorResult(
       package: package,
       agent: doctor.configuredAgent,
+      purpose: purpose,
       checks: checks,
     );
   }
@@ -57,7 +83,11 @@ class DoctorResult implements CommandResult {
     required this.package,
     required this.agent,
     required this.checks,
+    this.purpose,
   });
+
+  /// What `--for` asked to check for, or null.
+  final DoctorPurpose? purpose;
 
   final DartPackage package;
 
@@ -86,6 +116,7 @@ class DoctorResult implements CommandResult {
       'flutter': package.isFlutter,
     },
     'agent': agent?.name,
+    'for': purpose?.name,
     'checks': [for (final c in checks) c.toJson()],
     'summary': {for (final s in CheckStatus.values) s.name: count(s)},
     'blocked': blocked,

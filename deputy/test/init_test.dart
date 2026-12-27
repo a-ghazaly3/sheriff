@@ -25,14 +25,14 @@ void main() {
       final run = await deputy(['init', '--json'], directory: dir.path);
 
       expect(run.exitCode, 0);
-      expect(run.calls, hasLength(1));
-      expect(run.calls.single.command, [
+      expect(run.toolCalls, hasLength(1));
+      expect(run.toolCalls.single.command, [
         'dart',
         'pub',
         'add',
         _pubAddArgument(SheriffSource.defaultRef),
       ]);
-      expect(run.calls.single.workingDirectory, p.normalize(dir.path));
+      expect(run.toolCalls.single.workingDirectory, p.normalize(dir.path));
 
       expect(_read(dir, 'deputy.yaml'), DeputyConfig.template());
       expect(_read(dir, 'pubspec.yaml'), contains('sheriff:'));
@@ -50,7 +50,7 @@ void main() {
       });
       final sheriff = json['sheriff'] as Map<String, Object?>;
       expect(sheriff['status'], 'added');
-      expect(sheriff['command'], run.calls.single.command);
+      expect(sheriff['command'], run.toolCalls.single.command);
       expect(sheriff['dependency'], {
         'section': 'dev_dependencies',
         'source': 'git',
@@ -86,7 +86,7 @@ Next: write sheriff properties under test/sheriff/ and run them with `dart test`
         '--json',
       ], directory: dir.path);
       expect(run.exitCode, 0);
-      expect(run.calls.single.arguments.last, _pubAddArgument('v0.1.0'));
+      expect(run.toolCalls.single.arguments.last, _pubAddArgument('v0.1.0'));
       expect(
         DeputyConfig.parse(_read(dir, 'deputy.yaml')).agent,
         AgentName.print,
@@ -122,7 +122,7 @@ Next: write sheriff properties under test/sheriff/ and run them with `dart test`
 
       final again = await deputy(['init', '--json'], directory: dir.path);
       expect(again.exitCode, 0);
-      expect(again.calls, isEmpty);
+      expect(again.toolCalls, isEmpty);
       expect(_read(dir, 'pubspec.yaml'), pubspec);
       expect(_read(dir, 'deputy.yaml'), config);
       expect((again.json['config'] as Map)['status'], 'unchanged');
@@ -145,7 +145,7 @@ Already set up: nothing changed.
       final again = await deputy([...args, '--json'], directory: dir.path);
       expect(again.exitCode, 0);
       expect(again.json['changed'], isFalse);
-      expect(again.calls, isEmpty);
+      expect(again.toolCalls, isEmpty);
     });
 
     test('keeps an existing deputy.yaml, comments and all', () async {
@@ -173,7 +173,7 @@ Already set up: nothing changed.
         );
         final run = await deputy(['init', '--json'], directory: dir.path);
         expect(run.exitCode, 0);
-        expect(run.calls, isEmpty);
+        expect(run.toolCalls, isEmpty);
         final sheriff = run.json['sheriff'] as Map<String, Object?>;
         expect(sheriff['status'], 'unchanged');
         expect((sheriff['dependency'] as Map)['source'], 'path');
@@ -190,7 +190,7 @@ Already set up: nothing changed.
       );
       final run = await deputy(['init', '--json'], directory: dir.path);
       expect(run.exitCode, 0);
-      expect(run.calls, isEmpty);
+      expect(run.toolCalls, isEmpty);
       expect(
         (run.json['sheriff'] as Map)['dependency'],
         containsPair('section', 'dependencies'),
@@ -203,7 +203,7 @@ Already set up: nothing changed.
       final dir = package(flutterPubspec);
       final run = await deputy(['init', '--json'], directory: dir.path);
       expect(run.exitCode, 0);
-      expect(run.calls.single.command, [
+      expect(run.toolCalls.single.command, [
         'flutter',
         'pub',
         'add',
@@ -212,7 +212,7 @@ Already set up: nothing changed.
       expect((run.json['package'] as Map)['flutter'], isTrue);
 
       final again = await deputy(['init'], directory: dir.path);
-      expect(again.calls, isEmpty);
+      expect(again.toolCalls, isEmpty);
       expect(again.stdout, contains('Already set up'));
     });
 
@@ -228,7 +228,7 @@ dev_dependencies:
     sdk: flutter
 ''');
         final run = await deputy(['init', '--json'], directory: dir.path);
-        expect(run.calls.single.executable, 'flutter');
+        expect(run.toolCalls.single.executable, 'flutter');
       },
     );
 
@@ -263,7 +263,7 @@ dev_dependencies:
       final run = await deputy(['init', '--json'], directory: dir.path);
       expect(run.exitCode, 64);
       expect(run.error['code'], 'config.unknown_key');
-      expect(run.calls, isEmpty);
+      expect(run.toolCalls, isEmpty);
     });
 
     test('when --agent differs from deputy.yaml', () async {
@@ -277,7 +277,7 @@ dev_dependencies:
       expect(run.exitCode, 64);
       expect(run.error['code'], 'init.agent_differs');
       expect(run.error['hint'], contains('`agent: claude`'));
-      expect(run.calls, isEmpty);
+      expect(run.toolCalls, isEmpty);
       expect(_read(dir, 'deputy.yaml'), 'agent: print\n');
     });
 
@@ -299,7 +299,7 @@ dev_dependencies:
         "To switch, run `dart pub add '${_pubAddArgument('v0.1.0')}'`. To "
         'keep it, run `deputy init` without --ref.',
       );
-      expect(run.calls, isEmpty);
+      expect(run.toolCalls, isEmpty);
       expect(_read(dir, 'pubspec.yaml'), pubspec);
     });
 
@@ -313,7 +313,7 @@ dev_dependencies:
       ], directory: dir.path);
       expect(run.exitCode, 64);
       expect(run.error['code'], 'usage.invalid');
-      expect(run.calls, isEmpty);
+      expect(run.toolCalls, isEmpty);
     });
 
     test('when pub fails, and shows what pub said', () async {
@@ -387,5 +387,111 @@ dev_dependencies:
       stdinTerminal: false,
     );
     expect(run.exitCode, 0);
+  });
+
+  group('deputy.lock and .gitignore', () {
+    Future<Directory> repository(String gitignore) async {
+      final dir = package(dartPubspec);
+      writeFiles(dir, {'.gitignore': gitignore});
+      for (final args in [
+        ['init', '-q'],
+        ['config', 'user.email', 'me@example.com'],
+        ['config', 'user.name', 'Me'],
+      ]) {
+        await Process.run('git', args, workingDirectory: dir.path);
+      }
+      return dir;
+    }
+
+    final withGit = FakeProcessRunner(
+      onRun: (call) => call.executable == 'git'
+          ? FakeProcessRunner.real(call)
+          : FakeProcessRunner.simulatePubAdd(call),
+    );
+
+    test(
+      'init stops git ignoring deputy.lock, as a *.lock rule does',
+      () async {
+        final dir = await repository('*.lock\n');
+        final run = await deputy(
+          ['init', '--json'],
+          directory: dir.path,
+          processes: withGit,
+        );
+        expect(run.exitCode, 0, reason: run.stderr);
+        expect(run.json['gitignore'], 'updated');
+        expect(_read(dir, '.gitignore'), endsWith('\n!deputy.lock\n'));
+        final ignored = await Process.run('git', [
+          'check-ignore',
+          '-q',
+          'deputy.lock',
+        ], workingDirectory: dir.path);
+        expect(ignored.exitCode, 1);
+
+        final again = await deputy(
+          ['init', '--json'],
+          directory: dir.path,
+          processes: withGit,
+        );
+        expect(again.json['gitignore'], 'unchanged');
+        expect(again.json['changed'], isFalse);
+      },
+    );
+
+    test('init leaves a .gitignore that doesn\'t ignore it alone', () async {
+      final dir = await repository('build/\n');
+      final run = await deputy(
+        ['init', '--json'],
+        directory: dir.path,
+        processes: withGit,
+      );
+      expect(run.json['gitignore'], 'unchanged');
+      expect(_read(dir, '.gitignore'), 'build/\n');
+    });
+  });
+
+  group('a pub workspace root', () {
+    test('is not a package deputy works on: the hint names a member', () async {
+      final dir = package('''
+name: connect_workspace
+environment:
+  sdk: ^3.6.0
+workspace:
+  - packages/retail
+  - packages/core
+dev_dependencies:
+  sheriff:
+    path: ../sheriff
+''');
+      writeFiles(dir, {'deputy.yaml': 'agent: claude\n'});
+      for (final command in ['init', 'doctor', 'verify']) {
+        final run = await deputy([command, '--json'], directory: dir.path);
+        expect(run.exitCode, 4, reason: command);
+        expect(run.error['code'], 'package.workspace_root');
+        expect(
+          run.error['message'],
+          contains('packages/retail, packages/core'),
+        );
+        expect(
+          run.error['hint'],
+          contains('`cd packages/retail && deputy init`'),
+        );
+        expect(run.error['hint'], contains('move deputy.yaml'));
+        expect(run.error['hint'], contains('dart pub remove sheriff'));
+      }
+    });
+
+    test('with tests of its own is a package', () async {
+      final dir = package('''
+name: tools
+environment:
+  sdk: ^3.6.0
+workspace:
+  - packages/a
+''');
+      writeFiles(dir, {'test/x_test.dart': 'void main() {}\n'});
+      final run = await deputy(['init', '--json'], directory: dir.path);
+      expect(run.exitCode, 0, reason: run.stdout);
+    });
   });
 }

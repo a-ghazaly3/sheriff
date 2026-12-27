@@ -8,6 +8,7 @@ import 'commands/generate.dart';
 import 'commands/init.dart';
 import 'commands/prove.dart';
 import 'commands/scan.dart';
+import 'commands/triage.dart';
 import 'commands/verify.dart';
 import 'errors.dart';
 import 'host.dart';
@@ -87,6 +88,7 @@ class DeputyRunner extends CommandRunner<int> {
       GenerateCommand(session),
       VerifyCommand(session),
       ApproveCommand(session),
+      TriageCommand(session),
       ProveCommand(session),
     ]) {
       addCommand(command);

@@ -24,13 +24,14 @@ void main() {
       expect(json['schema'], 'deputy.doctor/1');
       expect(json['agent'], 'claude');
       expect(json['blocked'], isFalse);
-      expect(json['summary'], {'ok': 6, 'warn': 0, 'fail': 0, 'skipped': 2});
+      expect(json['summary'], {'ok': 7, 'warn': 0, 'fail': 0, 'skipped': 2});
       expect(_statuses(run), {
         'dart': 'ok',
         'flutter': 'skipped',
         'config': 'ok',
         'sheriff': 'ok',
         'git': 'ok',
+        'lock': 'ok',
         'agent': 'ok',
         'skills': 'ok',
         'lean': 'skipped',
@@ -423,6 +424,62 @@ void main() {
       expect(check['status'], 'fail');
       expect(check['code'], 'git.no_work_tree');
       expect(check['hint'], contains('git init'));
+    });
+  });
+
+  group('--for verify', () {
+    test('skips git and the agent, which verify without --agent doesn\'t '
+        'need', () async {
+      final dir = readyPackage();
+      writeFiles(dir, {'pubspec.yaml': '${readFile(dir, 'pubspec.yaml')}\n'});
+      final blocked = await _doctor(dir);
+      expect(blocked.exitCode, 4);
+
+      final run = await deputy(
+        ['doctor', '--for', 'verify', '--json'],
+        directory: dir.path,
+        processes: doctorTools(missing: {'claude'}),
+      );
+      expect(run.exitCode, 0, reason: run.stdout);
+      expect(run.json['for'], 'verify');
+      expect(_check(run, 'git')['status'], 'skipped');
+      expect(_check(run, 'agent')['status'], 'skipped');
+      expect(_check(run, 'git')['message'], contains('runs no agent'));
+    });
+
+    test('`--for generate` checks as for the configured agent', () async {
+      final dir = readyPackage(deputyYaml: 'agent: print\n');
+      writeFiles(dir, {'lib/cart.dart': '// changed\n'});
+      final run = await deputy(
+        ['doctor', '--for', 'generate', '--json'],
+        directory: dir.path,
+        processes: doctorTools(),
+      );
+      expect(_check(run, 'git')['status'], 'warn');
+    });
+  });
+
+  group('lock', () {
+    test('warns when git ignores deputy.lock, as a *.lock rule does', () async {
+      final dir = readyPackage();
+      writeFiles(dir, {'.gitignore': '.dart_tool/\n.sheriff/\n*.lock\n'});
+      await Process.run('git', [
+        'commit',
+        '-qam',
+        'Ignore lock files',
+      ], workingDirectory: dir.path);
+      final run = await _doctor(dir);
+      expect(run.exitCode, 0);
+      final check = _check(run, 'lock');
+      expect(check['status'], 'warn');
+      expect(check['hint'], contains('`!deputy.lock`'));
+    });
+
+    test('is skipped outside a git work tree', () async {
+      final dir = readyPackage();
+      Directory(p.join(dir.path, '.git')).deleteSync(recursive: true);
+      final run = await _doctor(dir);
+      expect(_check(run, 'lock')['status'], 'skipped');
     });
   });
 

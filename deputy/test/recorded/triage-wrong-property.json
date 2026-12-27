@@ -1,0 +1,10 @@
+{
+  "schema": "deputy.triage/1",
+  "id": "7d253bdf",
+  "file": "test/sheriff/transfer_test.dart",
+  "name": "mapper keeps the amount",
+  "triage": {
+    "classification": "wrong-property",
+    "reason": "The tolerance is one cent, but the property allows none."
+  }
+}

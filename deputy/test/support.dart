@@ -268,6 +268,13 @@ class Run {
   final String stderr;
   final List<ProcessCall> calls;
 
+  /// The [calls] other than `git check-ignore`, which only reads whether git
+  /// ignores deputy.lock (`init`, `doctor`).
+  List<ProcessCall> get toolCalls => [
+    for (final c in calls)
+      if (c.executable != 'git' || c.arguments.first != 'check-ignore') c,
+  ];
+
   /// stdout as the one JSON document it must be with `--json`.
   Map<String, Object?> get json {
     final lines = stdout.trimRight().split('\n');

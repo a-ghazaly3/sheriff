@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/a-ghazaly3/sheriff/blob/main/deputy/doc/schema/triage-1.schema.json",
+  "title": "deputy.triage/1",
+  "description": "What `deputy triage <id> <bug|wrong-property> <reason> --json` prints on stdout: the locked property and its classification now (spec §10.2). deputy writes the classification into the entry in deputy.lock and changes nothing else there.",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "file",
+    "name",
+    "triage"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "deputy.triage/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}$"
+    },
+    "file": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "triage": {
+      "description": "The classification now, or null after `--clear`.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "classification",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "classification": {
+          "enum": [
+            "bug",
+            "wrong-property"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

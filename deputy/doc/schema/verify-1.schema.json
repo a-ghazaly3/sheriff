@@ -100,6 +100,16 @@
       },
       "allOf": [{ "$ref": "#/$defs/consistent" }]
     },
+    "triage": {
+      "description": "How a locked failure was classified with `deputy triage` (spec §10.2), or null when nobody has. It isn't part of the fingerprint, and it clears or approves nothing.",
+      "type": ["object", "null"],
+      "required": ["classification", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "classification": { "enum": ["bug", "wrong-property"] },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    },
     "lock": {
       "description": "What verify did with deputy.lock (spec §10.2). A locked property that changed since it failed is a deputy.error/1 document instead (property.changed_after_failure, exit 3).",
       "type": "object",
@@ -111,14 +121,15 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["id", "file", "name", "seed", "reproduce"],
+            "required": ["id", "file", "name", "seed", "reproduce", "triage"],
             "additionalProperties": false,
             "properties": {
               "id": { "type": "string", "pattern": "^[0-9a-f]{8}$" },
               "file": { "type": "string", "minLength": 1 },
               "name": { "type": "string" },
               "seed": { "type": ["string", "null"] },
-              "reproduce": { "type": ["string", "null"] }
+              "reproduce": { "type": ["string", "null"] },
+              "triage": { "$ref": "#/$defs/triage" }
             }
           }
         },

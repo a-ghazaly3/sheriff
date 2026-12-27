@@ -561,6 +561,43 @@ bool isWithin(String directory, String path) {
 /// the precondition lets it have uncommitted changes.
 const lockFile = 'deputy.lock';
 
+/// The line `deputy init` adds to the package's `.gitignore` when git
+/// ignores [lockFile], as the common `*.lock` rule does.
+const unignoreLockFile = '!$lockFile';
+
+/// Whether git ignores [lockFile] in the package at [root], so the lock
+/// would never be committed: null when the package isn't in a git work
+/// tree, or git can't tell. A lock file git already tracks isn't ignored.
+Future<bool?> lockFileIgnored(ProcessRunner processes, String root) async {
+  final ProcessOutput result;
+  try {
+    result = await processes.run('git', [
+      'check-ignore',
+      '-q',
+      lockFile,
+    ], workingDirectory: root);
+  } on ProcessException {
+    return null;
+  }
+  return switch (result.exitCode) {
+    0 => true,
+    1 => false,
+    _ => null,
+  };
+}
+
+/// Adds [unignoreLockFile] to the `.gitignore` in [root], so git stops
+/// ignoring the lock there.
+void unignoreLock(String root) {
+  final file = File(p.join(root, '.gitignore'));
+  final before = file.existsSync() ? file.readAsStringSync() : '';
+  file.writeAsStringSync(
+    '$before${before.isEmpty || before.endsWith('\n') ? '' : '\n'}'
+    '# deputy.lock holds the properties that failed; commit it.\n'
+    '$unignoreLockFile\n',
+  );
+}
+
 /// Opens the package's git work tree and checks the precondition of
 /// commands that run an agent (spec §6.1): no uncommitted changes outside
 /// `test/`, so the guard can restore any file an agent changes.

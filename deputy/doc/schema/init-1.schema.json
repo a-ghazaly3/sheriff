@@ -4,7 +4,7 @@
   "title": "deputy.init/1",
   "description": "What `deputy init --json` prints on stdout when it succeeds. A second run reports every step as unchanged.",
   "type": "object",
-  "required": ["schema", "package", "config", "sheriff", "skills", "changed"],
+  "required": ["schema", "package", "config", "sheriff", "gitignore", "skills", "changed"],
   "additionalProperties": false,
   "properties": {
     "schema": { "const": "deputy.init/1" },
@@ -58,6 +58,10 @@
       "if": { "properties": { "status": { "const": "added" } } },
       "then": { "properties": { "command": { "type": "array" } } },
       "else": { "properties": { "command": { "type": "null" } } }
+    },
+    "gitignore": {
+      "description": "`updated` when git ignored deputy.lock (as a `*.lock` rule does) and init added `!deputy.lock` to the package's .gitignore, `unchanged` when git didn't ignore it, and null when the package isn't in a git work tree.",
+      "enum": ["updated", "unchanged", null]
     },
     "skills": {
       "description": "What `--skills` did, or null without it (spec §10.3).",

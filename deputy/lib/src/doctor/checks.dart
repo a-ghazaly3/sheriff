@@ -29,6 +29,15 @@ enum CheckStatus {
   skipped,
 }
 
+/// What `doctor --for` checks the setup for.
+enum DoctorPurpose {
+  /// `deputy generate`, or `verify --agent`: the configured agent runs.
+  generate,
+
+  /// `deputy verify` without `--agent`: no agent runs.
+  verify,
+}
+
 /// One check `doctor` ran, with a hint when there's something to fix.
 class DoctorCheck {
   const DoctorCheck(this.id, this.status, this.message, {this.hint, this.code});
@@ -71,9 +80,14 @@ class Doctor {
     required this.package,
     required this.processes,
     required this.environment,
+    this.purpose,
     this.timeout = const Duration(minutes: 2),
     bool? windows,
   }) : windows = windows ?? Platform.isWindows;
+
+  /// The command to check the setup for (`doctor --for`), or null for every
+  /// command the configured agent runs in.
+  final DoctorPurpose? purpose;
 
   final DartPackage package;
   final ProcessRunner processes;
@@ -93,6 +107,7 @@ class Doctor {
     'config',
     'sheriff',
     'git',
+    'lock',
     'agent',
     'skills',
     'lean',
@@ -118,12 +133,31 @@ class Doctor {
     configInvalid = configCheck.status == CheckStatus.fail;
     // Without deputy.yaml (or with an invalid one) the defaults apply.
     final settings = config ?? const DeputyConfig();
-    final agentRuns = settings.agent != AgentName.print;
+    // `deputy verify` without --agent runs no agent, so it needs no clean
+    // work tree, no agent CLI and no pubspec.lock.
+    final noAgent = purpose == DoctorPurpose.verify;
+    final agentRuns = !noAgent && settings.agent != AgentName.print;
     checks
       ..add(sheriff(agentRuns: agentRuns))
-      ..add(await git(agentRuns: agentRuns))
       ..add(
-        configInvalid
+        noAgent
+            ? const DoctorCheck(
+                'git',
+                CheckStatus.skipped,
+                'Not needed: `deputy verify` without --agent runs no agent, '
+                    'so there is nothing to undo.',
+              )
+            : await git(agentRuns: agentRuns),
+      )
+      ..add(await lock())
+      ..add(
+        noAgent
+            ? const DoctorCheck(
+                'agent',
+                CheckStatus.skipped,
+                'Not needed: `deputy verify` without --agent runs no agent.',
+              )
+            : configInvalid
             ? const DoctorCheck(
                 'agent',
                 CheckStatus.skipped,
@@ -358,6 +392,36 @@ class Doctor {
       'A git work tree with nothing uncommitted outside test/, so deputy can '
           'undo what an agent changes.',
     );
+  }
+
+  /// Whether git ignores `deputy.lock`, as a `*.lock` rule does: then the
+  /// failed properties it locks never reach the team (spec §10.2). Only
+  /// warns, and is skipped outside a git work tree.
+  Future<DoctorCheck> lock() async {
+    final ignored = await lockFileIgnored(processes, package.root);
+    return switch (ignored) {
+      null => const DoctorCheck(
+        'lock',
+        CheckStatus.skipped,
+        'Not in a git work tree, so there is no .gitignore to check.',
+      ),
+      true => const DoctorCheck(
+        'lock',
+        CheckStatus.warn,
+        'git ignores $lockFile (a `*.lock` rule?), so the properties that '
+            'failed are never committed: the team never sees them locked.',
+        hint:
+            'Add `$unignoreLockFile` to .gitignore (`deputy init` does), then '
+            'commit $lockFile with the tests. `git check-ignore -v '
+            '$lockFile` shows the rule that ignores it.',
+      ),
+      false => const DoctorCheck(
+        'lock',
+        CheckStatus.ok,
+        'git doesn\'t ignore $lockFile, so the lock is committed with the '
+            'tests.',
+      ),
+    };
   }
 
   /// The configured agent's CLI: `claude --version` for Claude Code, the

@@ -52,6 +52,14 @@ class DartPackage {
     final YamlMap pubspec = yaml;
     final name = pubspec['name'];
     if (name is! String) throw _invalid('it has no `name`');
+    if (pubspec['workspace'] case final YamlList members
+        when !Directory(p.join(root, 'lib')).existsSync() &&
+            !Directory(p.join(root, 'test')).existsSync()) {
+      throw _workspaceRoot(root, pubspec, [
+        for (final m in members)
+          if (m is String) m,
+      ]);
+    }
 
     final flutter = _sections.any((section) {
       final deps = pubspec[section];
@@ -73,6 +81,34 @@ class DartPackage {
   }
 
   static const _sections = ['dependencies', 'dev_dependencies'];
+
+  static DeputyException _workspaceRoot(
+    String root,
+    YamlMap pubspec,
+    List<String> members,
+  ) {
+    final example = members.isEmpty ? 'packages/my_app' : members.first;
+    final config = File(p.join(root, 'deputy.yaml')).existsSync();
+    final sheriff = _sections.any(
+      (s) =>
+          pubspec[s] is YamlMap &&
+          (pubspec[s] as YamlMap).containsKey('sheriff'),
+    );
+    final undo = [
+      if (config) 'move deputy.yaml into the package',
+      if (sheriff) 'remove sheriff here with `dart pub remove sheriff`',
+    ];
+    return DeputyException(
+      ErrorCode.packageWorkspaceRoot,
+      'This is the root of a pub workspace, with no lib/ or test/ of its '
+      'own${members.isEmpty ? '' : ': its packages are ${members.join(', ')}'}. '
+      'deputy works on one package: the one whose tests it checks.',
+      hint:
+          'Run deputy in that package, e.g. `cd $example && deputy init`.'
+          '${undo.isEmpty ? '' : ' An earlier `deputy init` ran here: '
+                    '${undo.join(', and ')}.'}',
+    );
+  }
 
   static DeputyException _invalid(String why) => DeputyException(
     ErrorCode.packageInvalidPubspec,

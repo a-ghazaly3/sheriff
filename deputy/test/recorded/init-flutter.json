@@ -27,6 +27,7 @@
       "dev:sheriff:{\"git\":{\"url\":\"https://github.com/a-ghazaly3/sheriff.git\",\"path\":\"sheriff\",\"ref\":\"v0.2.0\"}}"
     ]
   },
+  "gitignore": null,
   "skills": null,
   "changed": true
 }

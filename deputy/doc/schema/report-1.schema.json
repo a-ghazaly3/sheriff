@@ -62,17 +62,27 @@
       }
     },
     "bugs": {
-      "description": "Every property that found a counterexample: a bug in the code under test or a wrong property, for a person to check (triage is deferred past v0.1). Each comes with its failure as deputy.verify/1 gives it (counterexample, steps, step failure, reproduce string).",
+      "description": "Every property that found a counterexample: a bug in the code under test or a wrong property, for a person to check, and to record with `deputy triage`. Each comes with its failure as deputy.verify/1 gives it (counterexample, steps, step failure, reproduce string).",
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["name", "file", "line", "lockId", "seed", "failure"],
+        "required": ["name", "file", "line", "lockId", "triage", "seed", "failure"],
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string" },
           "file": { "type": ["string", "null"] },
           "line": { "type": ["integer", "null"] },
           "lockId": { "type": ["string", "null"] },
+          "triage": {
+            "description": "How the failure was classified with `deputy triage`, from its entry in deputy.lock, or null when nobody has.",
+            "type": ["object", "null"],
+            "required": ["classification", "reason"],
+            "additionalProperties": false,
+            "properties": {
+              "classification": { "enum": ["bug", "wrong-property"] },
+              "reason": { "type": "string", "minLength": 1 }
+            }
+          },
           "seed": { "type": ["string", "null"] },
           "failure": { "type": "object", "required": ["counterexample", "reproduce"] }
         }

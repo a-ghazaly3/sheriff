@@ -62,6 +62,29 @@ final _scenarios = <String, Future<Run> Function()>{
     );
   },
   'help-init': () => deputy(['init', '--help', '--json']),
+  'triage-wrong-property': () async {
+    final dir = package(dartPubspec);
+    writeFiles(dir, {
+      'deputy.lock': jsonEncode({
+        'schema': 'deputy.lock/1',
+        'properties': {
+          '7d253bdf': {
+            'file': 'test/sheriff/transfer_test.dart',
+            'name': 'mapper keeps the amount',
+            'fingerprint': '0' * 64,
+            'seed': '00000396',
+          },
+        },
+      }),
+    });
+    return deputy([
+      'triage',
+      '7d253bdf',
+      'wrong-property',
+      'The tolerance is one cent, but the property allows none.',
+      '--json',
+    ], directory: dir.path);
+  },
   'scan-cart': () async {
     final dir = fixturePackage(['cart.dart']);
     return _normalized(
@@ -397,6 +420,7 @@ void main() {
         'deputy.verify/1',
         'deputy.doctor/1',
         'deputy.brief/1',
+        'deputy.triage/1',
       ]) {
         final schema = schemaFor(id);
         expect(schema.title, id);
