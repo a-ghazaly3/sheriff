@@ -156,18 +156,46 @@ class Verifier {
         .where((t) => t.file == e.file && t.name == e.name)
         .firstOrNull;
 
+    final libraries = LocalLibraries(package.root, package.name);
     final changed = <LockViolation>[];
     final fixed = <LockEntry>[];
     final notRun = <LockEntry>[];
+    final relocked = <LockEntry>[];
     final loaded = {
       ...files,
     }.difference({for (final e in outcome.loadErrors) e.file});
-    for (final entry in lock.entries.values) {
+    for (final entry in lock.entries.values.toList()) {
       final test = ran(entry);
-      final current = currentSource(package.root, entry, test: test);
+      final current = currentSource(
+        package.root,
+        entry,
+        test: test,
+        libraries: libraries,
+      );
       if (current == null || current.fingerprint != entry.fingerprint) {
         changed.add(LockViolation(entry, current));
-      } else if (test?.status == TestStatus.passed) {
+        continue;
+      }
+      // Unchanged as it was locked: an entry from an older deputy, or one
+      // locked whole file when deputy couldn't find its call, is locked
+      // again as a new entry would be. Nothing changed, so nothing is lost.
+      if (entry.fingerprintVersion < fingerprintVersion || entry.wholeFile) {
+        final latest = latestSource(
+          package.root,
+          entry,
+          test: test,
+          libraries: libraries,
+        );
+        if (latest != null &&
+            (latest.version != entry.fingerprintVersion ||
+                latest.wholeFile != entry.wholeFile ||
+                latest.fingerprint != entry.fingerprint)) {
+          final again = entry.withSource(latest, line: test?.line);
+          lock.entries[entry.id] = again;
+          relocked.add(again);
+        }
+      }
+      if (test?.status == TestStatus.passed) {
         fixed.add(entry);
       } else if (loaded.contains(entry.file) &&
           outcome.status != VerifyStatus.compileErrors &&
@@ -202,7 +230,7 @@ class Verifier {
               'run `$rerun` again.',
         );
       }
-      final source = sourceToLock(package.root, test);
+      final source = sourceToLock(package.root, test, libraries: libraries);
       if (source == null) continue;
       final entry = LockEntry(
         id: id,
@@ -211,6 +239,8 @@ class Verifier {
         fingerprint: source.fingerprint,
         source: source.source,
         wholeFile: source.wholeFile,
+        fingerprintVersion: source.version,
+        line: test.line,
         property: record!.property,
         kind: record.kind,
         seed: record.seed,
@@ -240,7 +270,9 @@ class Verifier {
         } on DeputyException {
           // Keep what this run found: new entries, and those already
           // cleared.
-          if (added.isNotEmpty || cleared.isNotEmpty) lock.write(package.root);
+          if (added.isNotEmpty || cleared.isNotEmpty || relocked.isNotEmpty) {
+            lock.write(package.root);
+          }
           rethrow;
         }
         if (again.status == TestStatus.passed) {
@@ -259,10 +291,17 @@ class Verifier {
       }
     }
 
-    if (added.isNotEmpty || cleared.isNotEmpty) {
+    final upgraded = [
+      for (final e in relocked)
+        if (lock.entries.containsKey(e.id)) e,
+    ];
+    if (added.isNotEmpty || cleared.isNotEmpty || upgraded.isNotEmpty) {
       lock.write(package.root);
       log(
         [
+          if (upgraded.isNotEmpty)
+            'deputy: locked ${_count(upgraded.length, 'unchanged property', 'unchanged properties')} '
+                'again as deputy now fingerprints them.',
           if (added.isNotEmpty)
             'deputy: locked ${_count(added.length, 'failed property', 'failed properties')} '
                 'in $lockFile.',

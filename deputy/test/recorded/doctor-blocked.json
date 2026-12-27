@@ -6,6 +6,7 @@
     "flutter": false
   },
   "agent": "claude",
+  "for": null,
   "checks": [
     {
       "id": "dart",
@@ -43,6 +44,13 @@
       "code": "git.uncommitted_changes"
     },
     {
+      "id": "lock",
+      "status": "ok",
+      "message": "git doesn't ignore deputy.lock, so the lock is committed with the tests.",
+      "hint": null,
+      "code": null
+    },
+    {
       "id": "agent",
       "status": "fail",
       "message": "`claude` could not be started: No such file or directory.",
@@ -65,7 +73,7 @@
     }
   ],
   "summary": {
-    "ok": 3,
+    "ok": 4,
     "warn": 1,
     "fail": 2,
     "skipped": 2

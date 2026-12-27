@@ -118,6 +118,7 @@ class VerifyReport {
             'file': t.file,
             'line': t.line,
             'lockId': lockId(t),
+            'triage': _triageOf(t)?.toJson(),
             'seed': t.record!.seed,
             'failure': t.record!.failure!.toJson(),
           },
@@ -167,51 +168,42 @@ class VerifyReport {
         ..writeln('Next: ${e.hint}\n');
     }
 
-    final bugs = _bugs;
+    final failed = _bugs;
+    bool wrong(TestOutcome t) =>
+        _triageOf(t)?.classification == TriageClass.wrongProperty;
+    final bugs = failed.where((t) => !wrong(t)).toList();
+    final wrongProperties = failed.where(wrong).toList();
     out.writeln('## Failed properties\n');
     if (bugs.isNotEmpty) {
       out.writeln(
         'Each property below found a counterexample. Each one is a bug in '
-        'the code under test or a wrong property: a person checks which. Fix '
-        'the code, not the property: a failed property is locked.\n',
+        'the code under test or a wrong property: a person checks which, and '
+        'records it with `deputy triage <id> bug|wrong-property <reason>`. '
+        'Fix the code, not the property: a failed property is locked.\n',
       );
     }
-    if (bugs.isEmpty) {
+    if (failed.isEmpty) {
       out.writeln(
         outcome == null
             ? 'No tests ran.\n'
             : 'No property found a counterexample.\n',
       );
+    } else if (bugs.isEmpty) {
+      out.writeln('Every one is triaged as a wrong property: see below.\n');
     }
     for (final t in bugs) {
-      final failure = t.record!.failure!;
-      out.writeln('### ${t.name}\n');
-      out.writeln('${_where(t)}, seed ${t.record!.seed ?? 'unknown'}.');
-      if (t.file != null) {
-        out.writeln('Locked as `${LockEntry.idFor(t.file!, t.name)}`.');
-      }
-      out.writeln('\n```');
-      for (final c in failure.counterexample) {
-        out.writeln('${c.label} = ${c.value}');
-      }
-      final steps = failure.steps ?? const [];
-      for (var i = 0; i < steps.length; i++) {
-        out.writeln('${i + 1}. ${steps[i]}');
-      }
-      if (failure.stepFailure case final String line) out.writeln(line);
-      if (failure.error case final String error) out.writeln(error);
-      out.writeln('```\n');
-      if (failure.reproduce case final String reproduce) {
-        // Adding `reproduce:` to the property itself would change a locked
-        // property, and the next verify would exit 3.
-        final seed = t.record!.seed;
-        out.writeln(
-          'Reproduce string: `$reproduce`. The property is locked, so leave '
-          'it as it is: replay the case in a copy of the property with '
-          '`reproduce: \'$reproduce\'`'
-          '${seed == null ? '' : ', or run its file with `SHERIFF_SEED=$seed`'}'
-          '.\n',
+      _failure(out, t);
+    }
+    if (wrongProperties.isNotEmpty) {
+      out
+        ..writeln('## Failed properties triaged as wrong properties\n')
+        ..writeln(
+          'These were triaged as mistakes in the property, not bugs in the '
+          'code under test. They stay locked: a person fixes each property '
+          'and approves the change with `deputy approve <id>`.\n',
         );
+      for (final t in wrongProperties) {
+        _failure(out, t);
       }
     }
 
@@ -317,6 +309,50 @@ class VerifyReport {
           : 'Cost: \$${_cost!.toStringAsFixed(2)}.',
     );
     return out.toString();
+  }
+
+  /// One failed property's section in `report.md`.
+  void _failure(StringBuffer out, TestOutcome t) {
+    final failure = t.record!.failure!;
+    out.writeln('### ${t.name}\n');
+    out.writeln('${_where(t)}, seed ${t.record!.seed ?? 'unknown'}.');
+    if (t.file != null) {
+      out.writeln('Locked as `${LockEntry.idFor(t.file!, t.name)}`.');
+    }
+    if (_triageOf(t) case Triage(:final classification, :final reason)) {
+      out.writeln('Triaged as ${classification.json}: $reason');
+    }
+    out.writeln('\n```');
+    for (final c in failure.counterexample) {
+      out.writeln('${c.label} = ${c.value}');
+    }
+    final steps = failure.steps ?? const [];
+    for (var i = 0; i < steps.length; i++) {
+      out.writeln('${i + 1}. ${steps[i]}');
+    }
+    if (failure.stepFailure case final String line) out.writeln(line);
+    if (failure.error case final String error) out.writeln(error);
+    out.writeln('```\n');
+    if (failure.reproduce case final String reproduce) {
+      // Adding `reproduce:` to the property itself would change a locked
+      // property, and the next verify would exit 3.
+      final seed = t.record!.seed;
+      out.writeln(
+        'Reproduce string: `$reproduce`. The property is locked, so leave '
+        'it as it is: replay the case in a copy of the property with '
+        '`reproduce: \'$reproduce\'`'
+        '${seed == null ? '' : ', or run its file with `SHERIFF_SEED=$seed`'}'
+        '.\n',
+      );
+    }
+  }
+
+  /// The triage of [t]'s lock entry, if any.
+  Triage? _triageOf(TestOutcome t) {
+    final file = t.file;
+    if (file == null) return null;
+    final id = LockEntry.idFor(file, t.name);
+    return _lock.locked.where((e) => e.id == id).firstOrNull?.triage;
   }
 }
 

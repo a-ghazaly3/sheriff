@@ -20,7 +20,7 @@ Map<String, String> _files(Directory dir) => {
 };
 
 List<ProcessCall> _skillsCalls(Run run) =>
-    run.calls.where((c) => c.arguments.contains('get')).toList();
+    run.toolCalls.where((c) => c.arguments.contains('get')).toList();
 
 void main() {
   group('init --skills', () {
@@ -34,7 +34,7 @@ void main() {
       );
       expect(run.exitCode, 0, reason: run.stdout + run.stderr);
 
-      expect(run.calls.map((c) => c.command), [
+      expect(run.toolCalls.map((c) => c.command), [
         ['dart', 'pub', 'add', contains('dev:sheriff:')],
         ['dart', 'run', 'skills@', ..._get, 'claude'],
         ['dart', 'run', 'skills@', ..._get, 'codex'],
@@ -111,7 +111,7 @@ Next: write sheriff properties under test/sheriff/ and run them with `dart test`
         processes: skillsRunner(),
       );
       expect(again.exitCode, 0);
-      expect(again.calls, isEmpty);
+      expect(again.toolCalls, isEmpty);
       expect(_files(dir), before);
       final agents = (again.json['skills'] as Map)['agents'] as List;
       expect(agents.map((a) => (a as Map)['status']), [
@@ -146,7 +146,7 @@ Already set up: nothing changed.
       );
       expect(run.exitCode, 0);
       expect(_skillsCalls(run), hasLength(2));
-      expect(run.calls, hasLength(2), reason: 'no pub add');
+      expect(run.toolCalls, hasLength(2), reason: 'no pub add');
       expect(run.json['changed'], isTrue);
     });
 
@@ -168,7 +168,7 @@ Already set up: nothing changed.
         processes: skillsRunner(),
       );
       expect(run.exitCode, 0);
-      expect(run.calls.single.arguments.last, 'codex');
+      expect(run.toolCalls.single.arguments.last, 'codex');
       final agents = (run.json['skills'] as Map)['agents'] as List;
       expect(agents.map((a) => (a as Map)['status']), [
         'unchanged',
@@ -195,7 +195,7 @@ Already set up: nothing changed.
         processes: skillsRunner(),
       );
       expect(run.exitCode, 0);
-      expect(run.calls.single.arguments.last, 'claude');
+      expect(run.toolCalls.single.arguments.last, 'claude');
       expect(
         readFile(
           dir,
@@ -225,7 +225,7 @@ Already set up: nothing changed.
         processes: skillsRunner(),
       );
       expect(run.exitCode, 0);
-      expect(run.calls.first.executable, 'flutter');
+      expect(run.toolCalls.first.executable, 'flutter');
       expect(_skillsCalls(run).map((c) => c.executable), ['dart', 'dart']);
     });
 

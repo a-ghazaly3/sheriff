@@ -27,7 +27,8 @@ nothing prompts without a terminal.
 - [Commands](#commands): [`init`](#deputy-init), [`doctor`](#deputy-doctor),
   [`scan`](#deputy-scan), [`brief`](#deputy-brief),
   [`generate`](#deputy-generate), [`verify`](#deputy-verify),
-  [`approve`](#deputy-approve), [`prove`](#deputy-prove)
+  [`approve`](#deputy-approve), [`triage`](#deputy-triage),
+  [`prove`](#deputy-prove)
 - [Agents](#agents): `claude`, `print`, `custom`
 - [The guard](#the-guard)
 - [The property lock](#the-property-lock)
@@ -349,17 +350,21 @@ $ echo $?
 | Command | Status | What it does |
 |---|---|---|
 | `deputy init [--agent claude\|print\|custom] [--ref <ref>] [--skills]` | works | Writes `deputy.yaml`, adds sheriff as a git dev-dependency, and with `--skills` installs sheriff's agent skills |
-| `deputy doctor` | works | Checks the SDKs, sheriff, git, the agent CLI and the skills, and changes nothing |
+| `deputy doctor [--for generate\|verify]` | works | Checks the SDKs, sheriff, git, the property lock's place in git, the agent CLI and the skills, and changes nothing |
 | `deputy scan <file\|dir>...` | works | Suggests property patterns, and the strongest verdict each could reach, for each declaration |
 | `deputy brief <file>` | works | Prints the brief, for an agent already in a session |
 | `deputy generate <file>... [--agent <name>] [--rounds <n>]` | works | Briefs an agent to write properties, undoes anything it changes outside `test/`, then checks the tests it wrote with `verify` |
 | `deputy verify [<test file>...] [--agent <name>] [--rounds <n>]` | works; triage is deferred past v0.1 | Formats, analyzes and runs the property tests, checks the property lock, and writes the report |
 | `deputy approve <id>` | works, in an interactive terminal only | A person approves a change to a locked property |
+| `deputy triage <id> <bug\|wrong-property> <reason>` | works | Records whether a locked failure is a bug or a wrong property, so the report lists them apart |
 | `deputy prove <test file>...` | not available in v0.1 (stretch) | Proves the laws in a test file with Lean |
 
 Every command takes `--json`, before or after the command name.
 `deputy <command> --help` (or `deputy help <command>`) shows each command's
-options and an example. Run every command from the package root.
+options and an example. Run every command from the package root. In a pub
+workspace, that's the member package whose tests deputy checks, never the
+workspace root: there every command fails with `package.workspace_root`, and
+the hint names the members.
 
 ### `deputy init`
 
@@ -398,13 +403,18 @@ deputy init --agent print --ref main --json
   `--skills` step runs last: if it fails, sheriff and `deputy.yaml` are already
   in place, and running `deputy init --skills` again after the fix finishes
   the job.
+- `deputy.lock` is committed (see [The property lock](#the-property-lock)).
+  When git ignores it, as a `*.lock` rule in `.gitignore` does, init adds
+  `!deputy.lock` to the package's `.gitignore`.
 - With `--json`, stdout gets a `deputy.init/1` document: what happened to
-  `deputy.yaml`, to the sheriff dependency, and to the skills of each agent.
+  `deputy.yaml`, to the sheriff dependency, to `.gitignore` (`gitignore`), and
+  to the skills of each agent.
 
 ### `deputy doctor`
 
 ```sh
 deputy doctor
+deputy doctor --for verify   # only what `deputy verify` without --agent needs
 deputy doctor --json
 ```
 
@@ -420,14 +430,20 @@ blocks a run, and doctor then exits with 4; a `warn` doesn't.
 | `config` | `deputy.yaml` is valid. Fails with its `config.*` error when it isn't, and warns when there's none (the defaults apply). |
 | `sheriff` | sheriff resolves in the package, at the version deputy was built with. Fails when the pubspec doesn't depend on sheriff, and when there's no `pubspec.lock` and the configured agent runs. Warns when sheriff isn't resolved yet (run `dart pub get`), or resolves at another version than this deputy's, whose briefs then show another API sheet. |
 | `git` | A git work tree with nothing uncommitted outside `test/`, which an agent run needs. Fails when the configured agent runs, and warns for `print`. |
+| `lock` | git doesn't ignore `deputy.lock`, so the lock reaches the team. Only warns; the fix is `!deputy.lock` in `.gitignore`, which `deputy init` adds. Skipped outside a git work tree. |
 | `agent` | The configured agent's CLI: `claude --version` runs for `claude`; the first word of `command` is on `PATH` for `custom` (found, never run); `print` needs nothing. Skipped when `deputy.yaml` is invalid. |
 | `skills` | Every file of each skill the resolved sheriff ships is installed in `.claude/skills/` or `.agents/skills/` with the same bytes. Extra files are ignored. Only warns; the fix is `deputy init --skills`. |
 | `lean` | `lake --version` runs, only when the package has `proofs/`. Only warns, since only `prove` needs it. |
 
+`--for verify` checks only what `deputy verify` without `--agent` needs: no
+agent runs, so `git` and `agent` are skipped and a missing `pubspec.lock` only
+warns. `--for generate` checks for a run with the configured agent, as doctor
+does without `--for`.
+
 Each `--version` call has a 2-minute limit. A check that hits a problem a
 command would report names that error's code, e.g. `git.uncommitted_changes`
 or `agent.not_found`. With `--json`, stdout gets a `deputy.doctor/1` document:
-the package, the agent, each check (`id`, `status`, `message`, `hint`,
+the package, the agent, what `--for` asked for (`for`), each check (`id`, `status`, `message`, `hint`,
 `code`), a `summary` of the counts, and `blocked`.
 
 ### `deputy scan`
@@ -622,8 +638,9 @@ deputy verify test/sheriff/ --agent claude --rounds 2      # send compile errors
   status, each test, the totals, the analysis or load errors, the agent's
   rounds (brief, run, cost and what the guard allowed), the lock (`locked`,
   `added`, `cleared`), and the command to run next.
-- **Not in v0.1:** triage, where an agent classifies each failed property
-  as a bug or a wrong property, is deferred.
+- **Not in v0.1:** automatic triage, where an agent classifies each failed
+  property as a bug or a wrong property, is deferred. A person or an agent
+  records a classification with [`deputy triage`](#deputy-triage).
 
 ### `deputy approve`
 
@@ -639,6 +656,23 @@ the property is locked again as it is now, keeping the seed and reproduce
 string of its failure: `verify` removes the entry once the property passes,
 also with that seed. A removed or renamed property loses its entry. On no,
 nothing changes. Commit `deputy.lock` with the change.
+
+### `deputy triage`
+
+```sh
+deputy triage 7d253bdf wrong-property 'The tolerance is one cent, but the property allows none.'
+deputy triage d84e72f5 bug 'Rounds half-cents down.'
+deputy triage 7d253bdf --clear
+```
+
+Records how a locked failure was classified: `bug` (in the code under test)
+or `wrong-property` (the property states behaviour nobody intended), with the
+reason. It writes them into the entry's `triage` in `deputy.lock`, and the
+report then lists the failures triaged as wrong properties in a section of
+their own. It changes nothing else: the fingerprint, seed and source stay,
+the property stays locked, and changing it still needs a person to run
+`deputy approve <id>`. So an agent may run it. With `--json`, stdout gets a
+`deputy.triage/1` document.
 
 ### `deputy prove`
 
@@ -724,10 +758,25 @@ pass by weakening it.
   (8 hex digits), the test file and the property's full name, a fingerprint,
   its source, and the seed, reproduce string and case count of the failure.
   The fingerprint is the SHA-256 of the tokens (formatting and comments don't
-  count) of the property's call, the file's imports and library annotations,
-  and what the call uses in the same file: top-level declarations, such as a
-  stateful property's behaviour, and locals declared before it in `main` or a
-  `group`.
+  count) of the property's call, the file's library annotations, what the call
+  uses in the same file (top-level declarations, such as a stateful
+  property's behaviour, and locals declared before it in `main` or a
+  `group`), the imports that give a name it uses, and what it uses from the
+  package's own files outside `lib/` that those imports reach, such as fakes
+  in `test/support/`. So adding an import the property doesn't use changes
+  nothing, swapping one it uses for a fake does, and so does changing a
+  helper it uses in another test file. Code under test, in `lib/`, is never
+  in the fingerprint. An import of another package counts only through a
+  prefix or a `show` the property uses.
+- **Finding the property.** deputy finds it by its groups and description. A
+  description that isn't a plain string, such as `'$name rejects blanks'` in
+  a loop, is read as a pattern. A property run with `checkProperty` inside
+  `testWidgets` is locked as that whole test.
+- **Older entries.** An entry locked by an older deputy keeps its old
+  fingerprint until `verify` sees it unchanged; then it is locked again as a
+  new entry would be (the entry's `fingerprintVersion`). So is an entry
+  locked as its whole file (`"scope": "file"`) whose property deputy can now
+  find.
 - **A changed property.** On a later run, a locked property that changed, or
   was removed or renamed, fails with `property.changed_after_failure` (exit
   3). Either put it back as the entry's `source` stores it, or have a person
@@ -742,10 +791,16 @@ pass by weakening it.
   as failed (exit 1).
 - Agents may never change `deputy.lock` or a test file with a locked property
   while deputy runs them: the guard undoes it (`guard.protected_file`).
+- **Triage.** `deputy triage <id> bug|wrong-property <reason>` records which
+  a failure is, so the report lists the two apart. It isn't part of the
+  fingerprint, and it clears and approves nothing.
+- **Commit it.** A `*.lock` rule in `.gitignore` ignores `deputy.lock` too.
+  `deputy init` adds `!deputy.lock` to `.gitignore` then, and `deputy doctor`
+  warns about it.
 - **What the lock doesn't catch.** It is a tripwire that makes changes
   visible in review, not a security boundary:
-  - generators, helpers and behaviours declared in **other files** aren't in
-    the fingerprint, so changing one can let an entry clear;
+  - generators, helpers and behaviours that come from **another package**
+    aren't in the fingerprint, so changing one can let an entry clear;
   - settings from `dart_test.yaml` aren't in the fingerprint;
   - an edit to `deputy.lock` outside an agent run shows only in the diff (the
     guard protects it during agent runs);
@@ -857,6 +912,7 @@ usually comes down to.
 |---|---|---|---|
 | `package.not_found` | 4 | There's no `pubspec.yaml` in the working directory. | `cd` to the package root. |
 | `package.invalid_pubspec` | 4 | `pubspec.yaml` can't be read as a package's pubspec. | Fix `pubspec.yaml`; `dart pub get` shows what's wrong. |
+| `package.workspace_root` | 4 | The working directory is a pub workspace root with no `lib/` or `test/` of its own. | `cd` to the member package whose tests deputy checks; the hint names them. |
 | `package.no_lockfile` | 4 | An agent would run, and the package (or its workspace root) has no `pubspec.lock`. | Run `dart pub get` and commit `pubspec.lock`. |
 | `target.not_found` | 64 | A path given to `scan`, `brief`, `generate` or `verify` doesn't exist. | Check the path, relative to the package root. |
 | `target.not_dart` | 64 | A file given to `scan`, `brief`, `generate` or `verify` isn't a `.dart` file. | Give a `.dart` file, or a directory. |
@@ -903,7 +959,7 @@ usually comes down to.
 | `property.changed_after_failure` | 3 | A property in `deputy.lock` changed, or was removed or renamed, since it failed. | Put the property back as the entry's `source` in `deputy.lock` stores it, or, if the change is intended, a person runs `deputy approve <id>` in their own terminal. |
 | `lock.invalid` | 3 | `deputy.lock` isn't a property lock deputy can read: it was edited by hand. | `git checkout -- deputy.lock`. |
 | `lock.duplicate_name` | 64 | A failed property has the same full name as another test in its file, so deputy can't lock it by name. | Give each property its own description. |
-| `lock.unknown_id` | 64 | `deputy approve` was given an id that isn't in `deputy.lock`. | Use one of the ids the hint lists. |
+| `lock.unknown_id` | 64 | `deputy approve` or `deputy triage` was given an id that isn't in `deputy.lock`. | Use one of the ids the hint lists. |
 
 ### deputy itself
 

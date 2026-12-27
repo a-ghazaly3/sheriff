@@ -6,6 +6,7 @@
     "flutter": false
   },
   "agent": "claude",
+  "for": null,
   "checks": [
     {
       "id": "dart",
@@ -43,6 +44,13 @@
       "code": null
     },
     {
+      "id": "lock",
+      "status": "ok",
+      "message": "git doesn't ignore deputy.lock, so the lock is committed with the tests.",
+      "hint": null,
+      "code": null
+    },
+    {
       "id": "agent",
       "status": "ok",
       "message": "claude 2.1.0 (Claude Code)",
@@ -65,7 +73,7 @@
     }
   ],
   "summary": {
-    "ok": 6,
+    "ok": 7,
     "warn": 0,
     "fail": 0,
     "skipped": 2

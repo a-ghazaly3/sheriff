@@ -765,12 +765,13 @@ the workspace's floor (D32).
 
 ```
 deputy init     [--agent claude|print|custom] [--ref v0.2.0] [--skills]
-deputy doctor
+deputy doctor   [--for generate|verify]
 deputy scan     <file|dir>...
 deputy brief    <file>              print the brief, for an agent already in a session
 deputy generate <file>...           [--agent <name>] [--rounds 3]
 deputy verify   [<test file>...]    [--agent <name>] [--rounds 3]
 deputy approve  <id>                interactive terminal only (§10.2)
+deputy triage   <id> <bug|wrong-property> <reason> | <id> --clear   (§10.2)
 deputy prove    <test file>...      (stretch)
 ```
 
@@ -791,8 +792,16 @@ not implemented yet, or it needs a terminal), and 70 means a bug in deputy.
   the `dart` commands. `flutter test` also gets `--dart-define=SHERIFF_REPORT=json`. `flutter
   analyze` has no machine format, so deputy reads its text lines (`error • <message> •
   <file>:<line>:<column> • <code>`). Formatting always uses `dart format`, which Flutter ships.
+- **The package** is the working directory, which holds its `pubspec.yaml`. A pub workspace root
+  with no `lib/` or `test/` of its own isn't one: every command fails there with
+  `package.workspace_root` (exit 4), whose hint names the members (`cd packages/retail && deputy
+  init`) and, when an earlier `init` ran there, says to move `deputy.yaml` into the member and
+  `dart pub remove sheriff` at the root.
 - **`init`** writes `deputy.yaml`, adds sheriff as a git dev-dependency (D24), and with `--skills`
-  installs the skills (§10.3). Running it again changes nothing that's already set up:
+  installs the skills (§10.3). When the package is in a git work tree and git ignores
+  `deputy.lock` (`git check-ignore`, as a `*.lock` rule does), it appends `!deputy.lock` to the
+  package's `.gitignore`, so the lock is committed (§10.2); `gitignore` in `deputy.init/1` is
+  `updated`, `unchanged`, or null outside git. Running it again changes nothing that's already set up:
   `dart pub add 'dev:sheriff:{"git":{"url":"https://github.com/a-ghazaly3/sheriff.git","path":"sheriff","ref":"v0.2.0"}}'`.
   (Dart 3.13's pub rejects `--dev` combined with a descriptor, so the section goes in the
   `dev:` prefix. The descriptor follows a colon: Dart 3.11's pub, in Flutter 3.41, reads
@@ -1190,8 +1199,8 @@ each failed property as it failed, for a person to check.
   - per test file: each property with its line, pattern (the record's kind), verdict and wording
   - each failed property, with its counterexample (a stateful one's steps and step failure), seed,
     lock id and reproduce string, to check as a bug in the code under test or a wrong property
-    (no classification until triage comes back), and the other failures (health checks, plain
-    tests)
+    (classified by hand with `deputy triage` until triage comes back; those triaged as wrong
+    properties are listed apart), and the other failures (health checks, plain tests)
   - pending proposals, once triage comes back
   - the property lock: entries locked, added, cleared and changed
   - guard violations
@@ -1379,8 +1388,10 @@ Misuse errors in v0.1, each with its fix:
   needs stdin to be a terminal) fails with `needs.terminal` instead.
 - **`doctor`** reports each check as ok, warn or fail, with a hint, or as skipped when it doesn't
   apply. It runs every check, so one run shows every problem, and it changes nothing. A `fail`
-  blocks a run, and doctor then exits with 4; a `warn` doesn't. The checks, with these ids, in
-  this order:
+  blocks a run, and doctor then exits with 4; a `warn` doesn't. `--for verify` checks only what
+  `verify` without `--agent` needs: no agent runs, so `git` and `agent` are skipped and a
+  missing `pubspec.lock` only warns. `--for generate`, like no `--for`, checks for a run with the
+  configured agent. The checks, with these ids, in this order:
   - `dart`: `dart --version` runs. Fails otherwise.
   - `flutter`: `flutter --version --machine` runs, for a Flutter package only (skipped for a
     Dart package). Fails otherwise.
@@ -1396,6 +1407,9 @@ Misuse errors in v0.1, each with its fix:
     different commits of the same version still pass.
   - `git`: a clean git work tree outside `test/`, the precondition of §6.1, with its error code.
     Fails when the configured agent runs, and warns for `print`, which runs none.
+  - `lock`: whether git ignores `deputy.lock` (`git check-ignore -q deputy.lock`; a tracked lock
+    isn't ignored). Only warns, with the hint to add `!deputy.lock` to `.gitignore`, which
+    `init` does. Skipped outside a git work tree.
   - `agent`: the configured agent's CLI. `claude --version` runs for `claude`; the first word of
     `command` is on `PATH` for `custom` (found, never run); `print` needs nothing. Fails
     otherwise, for example with `agent.not_found` or `agent.command_missing`. Skipped when
@@ -1413,7 +1427,8 @@ Misuse errors in v0.1, each with its fix:
   Each `--version` call runs with a timeout (2 minutes). A check that hits a problem a command
   would report names that error's `code`, for example `tool.not_found`, `tool.timed_out` or
   `git.uncommitted_changes`. `--json` prints `deputy.doctor/1`: the package, the agent, the
-  checks (`id`, `status`, `message`, `hint`, `code`), a `summary` of the counts and `blocked`. Without a package, doctor fails with `package.not_found`, like every command.
+  `for` (what `--for` asked for, or null), the checks (`id`, `status`, `message`, `hint`,
+  `code`), a `summary` of the counts and `blocked`. Without a package, doctor fails with `package.not_found`, like every command.
 - **`brief <file>`** prints the brief of §6.4 for one Dart file on stdout, built as `generate`
   builds it, and changes nothing. The next step (`deputy verify <test file>`) goes to stderr.
   `--json` prints `deputy.brief/1`: the package, `target`, `testFile`, `brief` and `next`. It
@@ -1427,17 +1442,39 @@ Misuse errors in v0.1, each with its fix:
     the description, the kind, the seed and reproduce string of the failure, the source as
     locked, and the fingerprint: the SHA-256 of the property's tokens as `analyzer` reads them,
     so formatting and comments don't count.
-  - The fingerprint covers the property's call (`property`, `forAll1`–`forAll4`, `law1`–`law4`
-    or `stateful`, found by its groups and description, or by `root_line` when the description
-    isn't a plain string), the file's directives and library annotations (an import swapped for
-    a fake, `@Skip`), and what the call refers to in the same file, in turn: top-level
-    declarations (a stateful property's `Behaviour` class, a helper generator) and the local
-    variables and functions declared before the call in the blocks around it (`main`, a `group`
-    body). References come from the AST: argument labels, names after a `.` and the names a node
-    declares itself (a closure's parameters) don't count. When the call can't be found (a helper
-    function declares the property), the fingerprint covers the whole test file
-    (`"scope": "file"`).
-  - The entry also holds the failure's `casesBeforeFailure`, for the replay below.
+  - **Finding the property.** Its call is one of `property`, `forAll1`–`forAll4`, `law1`–`law4`
+    or `stateful`, or else the test that runs it with `checkProperty` (the nearest `test` or
+    `testWidgets` around the call, or else the nearest call other than `group` whose first
+    argument is a string), which is locked whole. It is found by its groups and description.
+    A description or group name that isn't a plain string is read as a pattern, each
+    interpolation (or a whole non-string expression) matching anything: such a call matches on
+    the run's `root_line` when its file ran, else when it is the only one whose pattern matches
+    the name, else on the line the entry was locked at (`line`). So a `'$name …'` property in a
+    loop is found also when its file isn't in the run.
+  - **Fingerprint, version 2** (`"fingerprintVersion": 2`). It covers the call; the file's
+    library annotations (`@Skip`, `@TestOn`) and `part` directives; what the call refers to in
+    the same file, in turn: top-level declarations (a stateful property's `Behaviour` class, a
+    helper generator) and the local variables and functions declared before the call in the
+    blocks around it (`main`, a `group` body); the imports that give a name it uses; and, in
+    the package's own files outside `lib/` that those imports reach (`test/support/fakes.dart`),
+    the declarations it uses and, in turn, what those use and the imports that give it. Code
+    under test in `lib/` is never covered, so fixing the bug can't change a fingerprint.
+    References come from the AST: argument labels, names after a `.` and the names a node
+    declares itself (a closure's parameters) don't count. An import counts when the file it
+    names (relative, or `package:<this package>/`, followed through its `export`s, after `show`
+    and `hide`) declares a name the property uses; when it has a prefix the property uses; when
+    deputy can't read that file; and when it has conditional parts. An import of another
+    package or `dart:` counts only through a used prefix or a `show` of a used name. So adding an
+    import the property doesn't use changes nothing, and swapping one it uses for a fake does.
+    When the call can't be found (a helper function declares the property), the fingerprint
+    covers the whole test file (`"scope": "file"`).
+  - **Version 1**, from deputy 0.1 and 0.2 (no `fingerprintVersion`), covered the call, what it
+    uses in its file, and every directive of the file. Such an entry is checked as version 1.
+    When it is unchanged, verify locks it again as a new entry would be, with version 2; so is
+    an entry with `"scope": "file"` whose call deputy now finds. Nothing changed since it was
+    locked, so nothing is lost. `approve` locks a changed entry again the same way.
+  - The entry also holds the failure's `casesBeforeFailure`, for the replay below, the `line`
+    of the property's call (the `root_line` it failed on), and its `triage` (below).
   - Two tests with a failed property's full name in one file would share an id: that is
     `lock.duplicate_name` (exit 64), whose hint gives each its own description.
   - A `deputy.lock` deputy can't read is `lock.invalid` (exit 3), whose hint restores it with
@@ -1467,11 +1504,21 @@ Misuse errors in v0.1, each with its fix:
     `deputy.lock`.
   - A locked property whose file ran but that was skipped (`skip:` on it or its group), or didn't
     run, counts as failed (exit 1, `testId` 0 when there's no test), and its entry stays.
+  - **`deputy triage <id> <bug|wrong-property> <reason>`** records how a failure was classified,
+    in the triage contract's terms (§6.7), as the entry's `"triage": {"classification", "reason"}`;
+    `--clear` removes it. It changes nothing else in the entry: not the fingerprint, the seed or
+    the source. It clears and approves nothing, so it needs no terminal, and an agent may run it.
+    `deputy.triage/1` prints the entry's id, file, name and `triage`. An unknown id is
+    `lock.unknown_id`; a missing classification or reason is `usage.invalid`. verify's
+    `lock.locked` and the report's `bugs` carry each entry's `triage`, and `report.md` lists
+    the failures triaged as `wrong-property` under a heading of their own.
+  - **Commit it.** `deputy.lock` belongs in git. A `*.lock` rule in `.gitignore` ignores it:
+    `init` adds `!deputy.lock`, and doctor's `lock` check warns.
   - **Limits.** The lock is a tripwire that makes changes visible in review, not a security
     boundary. An agent that edits `deputy.lock` shows up in the diff. The brief and the skills
     forbid it, and in the first mode the guard undoes it. Known gaps, not fixed in v0.1:
-    - generators, helpers and `Behaviour`s declared in other files aren't in the fingerprint,
-      so changing one can let an entry clear;
+    - generators, helpers and `Behaviour`s from another package aren't in the fingerprint, so
+      changing one can let an entry clear;
     - settings from `dart_test.yaml` aren't in the fingerprint;
     - an edit to `deputy.lock` between agent runs shows only in the diff; the guard protects it
       only while an agent runs;

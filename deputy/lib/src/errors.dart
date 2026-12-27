@@ -85,6 +85,10 @@ enum ErrorCode {
   /// `pubspec.yaml` can't be read as a package's pubspec.
   packageInvalidPubspec('package.invalid_pubspec', ExitCodes.blocked),
 
+  /// The working directory is the root of a pub workspace with no `lib/`
+  /// or `test/` of its own: deputy runs in one of its packages.
+  packageWorkspaceRoot('package.workspace_root', ExitCodes.blocked),
+
   /// An agent is about to run, and the package has no `pubspec.lock`:
   /// verify resolves the tests from it after an agent ran.
   packageNoLockfile('package.no_lockfile', ExitCodes.blocked),

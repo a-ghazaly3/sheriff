@@ -4,7 +4,7 @@ description: >-
   Drive the deputy CLI to add and check sheriff property tests in a Dart or
   Flutter package. Use when asked to generate, add, run or check property-based
   tests with deputy or sheriff, when running any `deputy` command (doctor,
-  scan, brief, verify, approve, init), when reading deputy's `--json` output
+  scan, brief, verify, triage, approve, init), when reading deputy's `--json` output
   or exit codes, or when deputy reports a locked property
   (`property.changed_after_failure`, `deputy.lock`).
 metadata:
@@ -49,7 +49,7 @@ files to copy from.
 Run every command from the package root (where `pubspec.yaml` is).
 
 ```sh
-deputy doctor --json                  # 1. is the setup ready?
+deputy doctor --for verify --json     # 1. is the setup ready?
 deputy scan lib/ --json               # 2. what to test, and which pattern fits
 deputy brief lib/<file>.dart --json   # 3. the brief for one file, then write its tests
 deputy verify --json                  # 4. format, analyze, run, check the lock
@@ -57,7 +57,8 @@ deputy verify --json                  # 4. format, analyze, run, check the lock
 # 6. report to the user
 ```
 
-1. **`deputy doctor --json`** (`deputy.doctor/1`) runs every setup check and changes nothing.
+1. **`deputy doctor --for verify --json`** (`deputy.doctor/1`) runs every setup check and
+   changes nothing. `--for verify` skips the checks only an agent that deputy starts needs.
    Each entry in `checks` has an `id`, a `status` (`ok`, `warn`, `fail` or `skipped`), a
    `message`, a `hint` with the fix, and a `code`. A `fail` makes doctor exit 4; a `warn` never
    blocks. In this loop:
@@ -66,6 +67,8 @@ deputy verify --json                  # 4. format, analyze, run, check the lock
    - `git`, `agent`, and `sheriff` with code `package.no_lockfile`, are about runs where deputy
      starts an agent of its own (`generate`, `verify --agent`). You run neither, so carry on.
      Don't commit, install an agent, or run `pub get` to clear them;
+   - `lock` warns when git ignores `deputy.lock`. Tell the user; the fix is `!deputy.lock` in
+     `.gitignore`;
    - `skills` warns when the skills are missing or differ from the sheriff the package
      resolves. Tell the user; the fix is `deputy init --skills`.
 2. **`deputy scan <file|dir> --json`** (`deputy.scan/1`) reads `lib/` without running anything.
@@ -208,6 +211,10 @@ When verify sees a property fail with a counterexample, it adds the property to 
   > The property "Stack a stack matches a list" (test/sheriff/stack_test.dart:41) failed and is
   > locked. I think the property is wrong because <reason>. The change I propose is <diff>. If
   > you agree, apply it and run `deputy approve 9f2c41d0` in your terminal.
+
+  Record it, so the report lists it apart from the bugs: `deputy triage 9f2c41d0
+  wrong-property '<reason>' --json`. That changes only the entry's `triage`: the property stays
+  locked and failing. Record a real bug the same way with `bug`.
 
   Meanwhile, or when no one can answer (a headless run), leave it failing and add the law you
   meant as a new property under a new name. Report both: the locked one as a suspected mistake
