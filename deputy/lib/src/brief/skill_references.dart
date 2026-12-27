@@ -131,6 +131,11 @@ void main() {
 
 The `t` a property body gets. sheriff creates it; you only call it.
 
+- `static TestCase get current`: the test case that is running, for code a property runs that
+  isn't handed `t`, such as a stateful action's `run` or `postcondition`, or an invariant. Use it
+  to `note`, `collect`, `classify` or `cover` what the SUT did:
+  `TestCase.current.cover(10, accepted, 'submit accepted')`. Throws a `StateError` outside a
+  property.
 - `T draw<T>(Generator<T> generator, {String? label})`: draws one value. The label names it in
   the report (`xs = [3, 1]`). Unlabelled draws show up as `draw 1`, `draw 2`. Label every draw.
 - `void assume(bool condition)`: rejects the case when `condition` is false. Rejected cases
@@ -261,12 +266,14 @@ To build a custom generator, use `composite` or the combinators: don't extend `G
 | `integers({int? min, int? max})` | `int`, biased toward edge values; unbounded means the whole `int` range | 0, or the bound nearest 0 |
 | `booleans()` | `bool` | `false` |
 | `doubles({double? min, double? max, bool? allowNaN, bool? allowInfinity})` | `double`; NaN and infinities only when the matching bound is missing, unless set | 0.0, then whole numbers |
+| `decimals({int scale = 2, num? min, num? max})` | `double`s with `scale` digits after the point (0 to 15), such as money: `12.34`. Each is the `double` nearest the decimal, so `amount * 100` can be `1233.9999999999998` | 0, or the bound nearest 0 |
 | `strings({String? alphabet, int minLength = 0, int? maxLength, bool unicode = false})` | `String`; the default alphabet is printable ASCII plus `\u0000`, tab, `é` and an emoji. `unicode: true` draws any Unicode instead (no `alphabet` with it), lengths in code points | shorter, then the alphabet's first character (`a` with `unicode`) |
 | `characters({String? alphabet, bool unicode = false})` | a one-character `String` | the alphabet's first character (`a` with `unicode`) |
 | `runes({int min = 0, int max = 0x10FFFF})` | `int`: a Unicode scalar value, never a surrogate | `min` |
 | `bigInts({BigInt? min, BigInt? max})` | `BigInt`; unbounded reaches about 2^256 | 0, or the bound nearest 0 |
 | `durations({Duration? min, Duration? max})` | `Duration`, in whole microseconds; unbounded like `integers` | zero, or the bound nearest zero |
 | `dateTimes({DateTime? min, DateTime? max, bool utc = true})` | `DateTime`, years 1 to 9999 by default; favours month ends, February 29 and midnight. `utc: false` returns the same instant as local time | 2000-01-01T00:00:00Z, or the bound nearest it |
+| `dates({DateTime? min, DateTime? max, bool utc = false})` | calendar days, each as `DateTime(year, month, day)`: local midnight, where time-zone bugs live (or UTC with `utc: true`); bounds compare by date | 2000-01-01, or the bound nearest it |
 | `bytes({int minLength = 0, int? maxLength})` | `Uint8List` (import `dart:typed_data` to name the type) | shorter, then zero bytes |
 | `uris({List<String> schemes = const ['http', 'https']})` | `Uri` with a host, and maybe a port, path, query and fragment that need percent-encoding | `http://a` |
 | `lists(Generator<T> of, {int minLength = 0, int? maxLength, bool unique = false, Object? Function(T)? uniqueBy})` | `List<T>`; `unique: true` or `uniqueBy: (e) => key` keeps elements (or their keys) distinct, in draw order | shorter, then simpler elements |
@@ -285,7 +292,8 @@ To build a custom generator, use `composite` or the combinators: don't extend `G
 `Alphabet` names common alphabets as `String` constants, for `alphabet:`: `Alphabet.lowercase`,
 `uppercase`, `letters`, `digits`, `alphanumeric`, `hexDigits`, `octalDigits`, `binaryDigits`,
 `symbols`, `whitespace` (space and tab), `newlines`, `printableAscii` and `ascii` (all 128, control
-characters included). Join them with `+`: `strings(alphabet: Alphabet.uppercase + Alphabet.digits)`.
+characters included), and the non-ASCII digits users type in Arabic and Persian locales,
+`arabicIndicDigits` (`٠` to `٩`) and `persianDigits` (`۰` to `۹`), which `int.parse` rejects. Join them with `+`: `strings(alphabet: Alphabet.uppercase + Alphabet.digits)`.
 
 `generatorFor<T>()` returns the generator registered for `T` with `registerGenerator<T>(g)`, or
 sheriff's default for `bool`, `int`, `double`, `String`, `BigInt`, `DateTime`, `Duration`, `Uri`
@@ -465,15 +473,21 @@ checks every invariant after every step. A failure is shrunk to a short sequence
   as a full step, before or after the random ones, and is skipped when its precondition is false.
 - `Harness<S>({required FutureOr<S> Function() create, FutureOr<void> Function(S sut)? dispose})`:
   makes a fresh SUT per case, and disposes of it when the case ends, pass or fail.
-- `Action<M, S> action<M, S, A>(String name, {bool Function(M model)? precondition, A Function(TestCase t)? args, required FutureOr<Object?> Function(S sut, A args) run, FutureOr<void> Function(M model, A args)? update, FutureOr<void> Function(M model, A args, Object? result)? postcondition})`:
+- `Action<M, S> action<M, S, A>(String name, {bool Function(M model)? precondition, A Function(TestCase t)? args, required FutureOr<Object?> Function(S sut, A args) run, FutureOr<void> Function(M model, A args)? update, FutureOr<void> Function(M model, S sut, A args, Object? result)? postcondition})`:
   makes one kind of step. A step checks `precondition` on the model, draws `args` (label each
   draw), runs `run` on the SUT, applies `update` to the model, then checks `postcondition`
-  against `run`'s result. Without `args`, the arguments are `null` (write `_`).
+  against `run`'s result, the updated model and the SUT as the step left it. Without `args`, the arguments are `null` (write `_`).
 - `Action<M, S>`: the type `action` returns. Never construct or extend it. Flutter's
-  `widgets.dart` and `material.dart` export an `Action` too: in a test file that imports either,
-  write `import 'package:flutter/material.dart' hide Action;`.
+  `widgets.dart` and `material.dart` export an `Action` too: in a Flutter test file, import
+  `package:sheriff/flutter.dart` in place of `package:sheriff/sheriff.dart`. It exports
+  everything but `Action`, and names that type `StatefulAction<M, S>`.
 - `Invariant<M, S>(String name, FutureOr<void> Function(M model, S sut) check)`: must hold
   after every step; fails by throwing, usually through `expect`.
+- A behaviour can pass without testing anything: when an action never succeeds (every submit is
+  refused), the checks that follow a success never run. Cover it from the action's `run`:
+  `TestCase.current.cover(10, accepted, 'submit accepted')` fails the property when fewer than
+  10% of the sequences had an accepted submit. A verbose run, and the record's
+  `statistics.actions`, say how often each action ran and was disabled.
 - `Pool<T>(String name)`: values one action makes for later ones (ids, keys). `add(T value)`
   from `run`; draw with `t.draw(pool.draw(), …)` (the value stays) or `pool.consume()` (it's
   removed); `bool get isEmpty`. A pool is empty at the start of every case, so an action that
@@ -516,11 +530,11 @@ final class StackBehaviour extends Behaviour<StackModel, Stack<int>> {
             run: (sut, _) => sut.pop(),
             update: (model, _) => model.popped = model.items.removeLast(),
             // Runs after update: compare the SUT's result with the model.
-            postcondition: (model, _, result) => expect(result, model.popped)),
+            postcondition: (model, sut, _, result) => expect(result, model.popped)),
         action('peek',
             precondition: (model) => model.items.isNotEmpty,
             run: (sut, _) => sut.peek,
-            postcondition: (model, _, result) =>
+            postcondition: (model, sut, _, result) =>
                 expect(result, model.items.last)),
       ];
 
@@ -1026,7 +1040,7 @@ final class TicketQueueBehaviour extends Behaviour<QueueModel, TicketQueue> {
             precondition: (model) => model.items.isNotEmpty,
             run: (sut, _) => sut.serve(),
             update: (model, _) => model.taken = model.items.removeAt(0),
-            postcondition: (model, _, served) => expect(served, model.taken)),
+            postcondition: (model, sut, _, served) => expect(served, model.taken)),
       ];
 
   @override

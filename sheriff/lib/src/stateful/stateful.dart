@@ -237,7 +237,7 @@ Future<void> _steps(
       record.at(_Phase.update, action.name);
       await action.updateModel(model, args);
       record.at(_Phase.postcondition, action.name);
-      await action.checkPostcondition(model, args, result);
+      await action.checkPostcondition(model, sut, args, result);
       await _checkInvariants(model, sut, invariants, record);
       merge();
     }
@@ -251,9 +251,13 @@ Future<void> _steps(
         record
           ..step = done + 1
           ..at(_Phase.precondition, action.name);
-        if (!action.enabled(model)) continue;
+        if (!action.enabled(model)) {
+          t.countAction(action.name, ran: false);
+          continue;
+        }
         t.startSpan(stepSpanLabel);
         try {
+          t.countAction(action.name, ran: true);
           done++;
           await perform(action);
         } finally {
@@ -278,6 +282,9 @@ Future<void> _steps(
 
         record.at(_Phase.between);
         if (!t.drawBoolean(p: 1 - _stopChance)) break;
+        for (var i = 0; i < actions.length; i++) {
+          if (!enabled.contains(i)) t.countAction(actions[i].name, ran: false);
+        }
 
         final pick = t.drawInteger(
           min: 0,
@@ -309,6 +316,7 @@ Future<void> _steps(
           },
         );
         done++;
+        t.countAction(actions[enabled[pick]].name, ran: true);
         await perform(actions[enabled[pick]]);
       } finally {
         if (!t.isFinished) t.stopSpan();

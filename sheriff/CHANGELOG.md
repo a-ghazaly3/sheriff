@@ -1,3 +1,29 @@
+## Unreleased
+
+Gaps found moving the connect Retail suite to sheriff (P8, G8–G13 in
+`docs/PLAN-0.2.md`).
+
+- **Breaking: postconditions get the SUT.** A stateful postcondition is now
+  `(model, sut, args, result)`, so a check can read state the step left in
+  the system under test, such as a cubit's last state. Add `sut` as the
+  second parameter: `postcondition: (model, sut, args, result) { … }` (D47).
+- **Actions that never ran show up.** A `stateful` record has
+  `statistics.actions`, how many steps ran each action and how many turned
+  it down by precondition, and `Verbosity.verbose` prints them.
+  `TestCase.current` gives `cover` and `classify` to `run` and
+  postconditions, so a property can require that an action succeeds often
+  enough (D48).
+- **`package:sheriff/flutter.dart`** exports everything but `Action`, which
+  Flutter's widgets library also exports, and names it `StatefulAction`, so
+  Flutter test files need no `hide Action` (D38).
+- **New generators:** `dates` (calendar days at local midnight, where
+  time-zone bugs live), `decimals(scale: 2)` (money amounts as `double`s),
+  and `Alphabet.arabicIndicDigits` and `Alphabet.persianDigits`.
+- **Which explicit example failed** is in the JSON record, as
+  `failure.example`.
+- The README has recipes for running properties under another time zone and
+  with a fake clock (`fake_async`).
+
 ## 0.2.0 (2026-12-27)
 
 Parity with kiri_check and glados, and hegel's extras, as a git dependency

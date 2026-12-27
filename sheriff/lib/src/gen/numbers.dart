@@ -35,6 +35,131 @@ Generator<int> integers({int? min, int? max}) {
   return _Integers(min, max);
 }
 
+/// A generator of decimal numbers with [scale] digits after the point, as
+/// `double`s, from [min] to [max], both inclusive: with the default scale
+/// of 2, amounts such as `12.34` or `0.07`.
+///
+/// It draws a whole number of units of `10^-scale` (cents, for a scale of
+/// 2) and divides it by `10^scale`, so each value is the `double` nearest
+/// that decimal, as parsing it would give, and its `toString()` reads as the
+/// decimal. Arithmetic on such values goes wrong the way money in `double`s
+/// does: `0.1 + 0.2 != 0.3`, and `(1.005 * 100).round()` is 100. Use it to
+/// test code that stores amounts in `double`s, or converts them to and from
+/// whole cents.
+///
+/// A missing bound allows up to 15 significant digits on that side, the
+/// most a `double` holds for every decimal. Random cases favour edge
+/// values, as [integers] does, counted in units.
+///
+/// - **Shrinks toward** 0, or the bound nearest 0, a unit at a time.
+/// - **Bounds** read like `decimals(scale: 2) 0.00–100.00`.
+///
+/// ```dart
+/// final amount = t.draw(decimals(min: 0, max: 10000), label: 'amount');
+/// expect(toCents(amount), (amount * 100).round());
+/// ```
+///
+/// Throws an [ArgumentError] when [scale] is outside 0 to 15, when [min] is
+/// greater than [max], or when no multiple of `10^-scale` lies between them.
+Generator<double> decimals({int scale = 2, num? min, num? max}) {
+  if (scale < 0 || scale > 15) {
+    misuse(
+      'decimals(scale: $scale): scale is the number of digits after the '
+          'point, from 0 to 15.',
+      'decimals(scale: 2)',
+    );
+  }
+  if (min != null && max != null && min > max) {
+    misuse(
+      'decimals(min: $min, max: $max): min is greater than max.',
+      'decimals(min: $max, max: $min)',
+    );
+  }
+  final unit = _powersOfTen[scale];
+  // Units: whole multiples of 10^-scale, at most 15 digits.
+  const most = 999999999999999;
+  int units(num bound, {required bool up}) {
+    final scaled = bound * unit;
+    if (scaled.isNaN || scaled.abs() > most) {
+      misuse(
+        'decimals(scale: $scale, …): the bound $bound has more than 15 '
+            'significant digits at this scale, more than a double holds '
+            'exactly.',
+        'decimals(scale: $scale, min: ${-most / unit}, max: ${most / unit})',
+      );
+    }
+    // Rounded to the nearest unit first, so a bound like 0.07 that reads
+    // as 7.000000000000001 cents still counts as 7.
+    final nearest = scaled.round();
+    if ((scaled - nearest).abs() < 1e-6) return nearest;
+    return up ? scaled.ceil() : scaled.floor();
+  }
+
+  final low = min == null ? -most : units(min, up: true);
+  final high = max == null ? most : units(max, up: false);
+  if (low > high) {
+    misuse(
+      'decimals(scale: $scale, min: $min, max: $max): no number with $scale '
+          'digits after the point lies between min and max.',
+      'decimals(scale: $scale, min: $min, '
+          'max: ${(low / unit).toStringAsFixed(scale)})',
+    );
+  }
+  return _Decimals(scale, low, high, given: min != null || max != null);
+}
+
+/// 10^0 to 10^15, exactly.
+const _powersOfTen = [
+  1,
+  10,
+  100,
+  1000,
+  10000,
+  100000,
+  1000000,
+  10000000,
+  100000000,
+  1000000000,
+  10000000000,
+  100000000000,
+  1000000000000,
+  10000000000000,
+  100000000000000,
+  1000000000000000,
+];
+
+final class _Decimals extends Generator<double> implements CountsValues {
+  const _Decimals(this.scale, this.low, this.high, {required this.given});
+
+  final int scale;
+
+  /// The bounds in units of 10^-scale.
+  final int low;
+  final int high;
+
+  /// Whether a bound was given, for [bounds].
+  final bool given;
+
+  @override
+  double generate(TestCase t) =>
+      ConcreteTestCase.of(t).drawInteger(min: low, max: high) /
+      _powersOfTen[scale];
+
+  @override
+  int? get distinctValues {
+    final span = high - low;
+    return span >= manyValues ? null : span + 1;
+  }
+
+  String _text(int units) =>
+      (units / _powersOfTen[scale]).toStringAsFixed(scale);
+
+  @override
+  String get bounds => given
+      ? 'decimals(scale: $scale) ${_text(low)}–${_text(high)}'
+      : 'decimals(scale: $scale)';
+}
+
 /// A generator of `bool`s.
 ///
 /// - **Shrinks toward** `false`.

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import '../api/property.dart';
 import '../api/settings.dart';
 import '../gen/generator.dart';
+import '../runner/runner.dart' show currentCase;
 
 /// One run of a property's body: the source of every value the body draws.
 ///
@@ -23,6 +26,42 @@ import '../gen/generator.dart';
 ///
 /// {@example /example/insight.dart}
 abstract interface class TestCase {
+  /// The test case that is running: the `t` of the property body that
+  /// called, however deep.
+  ///
+  /// Code sheriff runs inside a case that isn't handed `t`, such as a
+  /// stateful action's `run` or `postcondition`, or an `Invariant`, uses it
+  /// to [note], [collect], [classify] and [cover] what the system under test
+  /// did. A stateful property can pass without its checks ever running, when
+  /// an action never succeeds; `cover` makes that fail instead:
+  ///
+  /// ```dart
+  /// action('submit',
+  ///     run: (sut, _) async {
+  ///       final accepted = await sut.submit();
+  ///       TestCase.current.cover(10, accepted, 'submit accepted');
+  ///       return accepted;
+  ///     })
+  /// ```
+  ///
+  /// In a stateful property, `classify` and `cover` count action sequences:
+  /// a sequence counts once if the condition held at any step.
+  ///
+  /// Throws a [StateError] outside a property.
+  static TestCase get current {
+    final t = Zone.current[currentCase];
+    if (t is TestCase) return t;
+    throw StateError(
+      'TestCase.current was called outside a property. It is the test case '
+      'that is running, so call it from code a property runs, such as a '
+      "stateful action's run:\n"
+      "    action('submit', run: (sut, _) {\n"
+      "      TestCase.current.note('…');\n"
+      '      return sut.submit();\n'
+      '    })',
+    );
+  }
+
   /// Draws a value from [generator], recording the choices it makes.
   ///
   /// [label] names the value in the failure report, as in `xs = [0, -1]`.

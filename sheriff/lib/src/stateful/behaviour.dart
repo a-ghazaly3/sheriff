@@ -35,7 +35,7 @@ import 'stateful.dart';
 ///         action('peek',
 ///             precondition: (model) => model.isNotEmpty,
 ///             run: (sut, _) => sut.peek(),
-///             postcondition: (model, _, top) => expect(top, model.last)),
+///             postcondition: (model, sut, _, top) => expect(top, model.last)),
 ///       ];
 ///
 ///   @override

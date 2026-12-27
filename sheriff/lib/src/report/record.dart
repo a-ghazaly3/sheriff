@@ -87,6 +87,7 @@ Map<String, Object?> failureRecord({
   List<String>? steps,
   String? stepFailure,
   List<String> notes = const [],
+  ({int index, int count})? example,
 }) {
   return <String, Object?>{
     'error': error.toString().trimRight(),
@@ -102,6 +103,12 @@ Map<String, Object?> failureRecord({
     'casesBeforeFailure': cases,
     'shrinks': shrinks,
     'reproduce': reproduce,
+    // Only when an explicit example failed, so other records are unchanged.
+    if (example != null)
+      'example': <String, Object?>{
+        'index': example.index,
+        'count': example.count,
+      },
   };
 }
 

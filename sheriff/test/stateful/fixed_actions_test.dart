@@ -63,7 +63,7 @@ final class AccountBehaviour extends Behaviour<AccountModel, Account> {
               sut.open = false;
               return paidOut;
             },
-            postcondition: (model, _, paidOut) =>
+            postcondition: (model, sut, _, paidOut) =>
                 expect(paidOut, model.balance, reason: 'paid out')),
       ];
 

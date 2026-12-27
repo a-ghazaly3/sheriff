@@ -23,6 +23,16 @@ abstract final class Alphabet {
   /// `0` to `9`.
   static const digits = '0123456789';
 
+  /// The Arabic-Indic digits `٠` to `٩` (U+0660 to U+0669), which Arabic
+  /// locales type and format numbers with. `int.parse` rejects them, so
+  /// code that reads numbers from user input should convert them first.
+  static const arabicIndicDigits = '٠١٢٣٤٥٦٧٨٩';
+
+  /// The Extended Arabic-Indic digits `۰` to `۹` (U+06F0 to U+06F9), as
+  /// Persian and Urdu write them. They differ from [arabicIndicDigits] in
+  /// 4, 5 and 6, and in code point everywhere.
+  static const persianDigits = '۰۱۲۳۴۵۶۷۸۹';
+
   /// [letters], then [digits].
   static const alphanumeric = letters + digits;
 
