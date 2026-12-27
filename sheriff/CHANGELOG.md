@@ -1,7 +1,20 @@
-## Unreleased
+## 0.3.0 (2026-12-27)
 
-Gaps found moving the connect Retail suite to sheriff (P8, G8–G13 in
-`docs/PLAN-0.2.md`).
+The gaps found moving the connect Retail suite to sheriff (P8, G8–G13 in
+`docs/PLAN-0.2.md`), as a git dependency (`ref: v0.3.0`). Nothing is on
+pub.dev yet.
+
+**Upgrading from 0.2.** Stateful properties need two changes, and may get a
+new health check:
+
+- Add `sut` to every postcondition: `(model, args, result)` becomes
+  `(model, sut, args, result)`.
+- A call that writes `action`'s type arguments needs a fourth, the type
+  `run` returns: `action<M, S, A>(…)` becomes `action<M, S, A, R>(…)`. Calls
+  that let Dart infer them need nothing, and their `result` is now typed, so
+  casts on it can go.
+- An action in `actions` whose precondition is never true in a whole run now
+  fails a health check: add an action that makes it true, or remove it.
 
 - **Breaking: postconditions get the SUT.** A stateful postcondition is now
   `(model, sut, args, result)`, so a check can read state the step left in

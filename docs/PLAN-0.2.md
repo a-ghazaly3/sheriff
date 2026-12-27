@@ -123,3 +123,10 @@ local branch of the connect repo, and its gaps aren't filed yet. Left: X1 (Lean 
 **2026-12-27, later:** P8's gaps are filed above as G1–G14 and checked: twelve are valid, one is
 partly valid and one isn't. The deputy fixes (G1–G7) and the sheriff ones (G8–G13) are in review
 on two branches. The fake clock is F1. Left: X1 (Lean proofs, stream C).
+
+**2026-12-27, evening:** v0.3.0 is released, with the fixes for G1–G13 (#15, #16, #17): the
+lock and setup fixes in deputy, and in sheriff postconditions that get the SUT, typed results,
+`outcome:` and `cover:` on actions with the reach health checks, `package:sheriff/flutter.dart`
+and the new generators. It is 0.3.0, not 0.2.1, because stateful properties need changes
+(spec §2.5, the sheriff CHANGELOG). `deputy init` pins sheriff at `v0.3.0`. Left: F1 (a fake
+clock) and X1 (Lean proofs, stream C).

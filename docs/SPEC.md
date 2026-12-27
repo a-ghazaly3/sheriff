@@ -780,7 +780,7 @@ the workspace's floor (D32).
 ### 6.1 Commands
 
 ```
-deputy init     [--agent claude|print|custom] [--ref v0.2.0] [--skills]
+deputy init     [--agent claude|print|custom] [--ref v0.3.0] [--skills]
 deputy doctor   [--for generate|verify]
 deputy scan     <file|dir>...
 deputy brief    <file>              print the brief, for an agent already in a session
@@ -800,7 +800,7 @@ SDK, a tool deputy ran failed or ran past its timeout), 64 means a usage error (
 not implemented yet, or it needs a terminal), and 70 means a bug in deputy.
 
 - **Installing deputy** (D29): `dart pub global activate --source git
-  https://github.com/a-ghazaly3/sheriff.git --git-path deputy --git-ref v0.2.0`. deputy is
+  https://github.com/a-ghazaly3/sheriff.git --git-path deputy --git-ref v0.3.0`. deputy is
   never added to the app.
 
 - **Flutter packages.** deputy treats a package as a Flutter package when its pubspec depends on
@@ -818,11 +818,11 @@ not implemented yet, or it needs a terminal), and 70 means a bug in deputy.
   `deputy.lock` (`git check-ignore`, as a `*.lock` rule does), it appends `!deputy.lock` to the
   package's `.gitignore`, so the lock is committed (§10.2); `gitignore` in `deputy.init/1` is
   `updated`, `unchanged`, or null outside git. Running it again changes nothing that's already set up:
-  `dart pub add 'dev:sheriff:{"git":{"url":"https://github.com/a-ghazaly3/sheriff.git","path":"sheriff","ref":"v0.2.0"}}'`.
+  `dart pub add 'dev:sheriff:{"git":{"url":"https://github.com/a-ghazaly3/sheriff.git","path":"sheriff","ref":"v0.3.0"}}'`.
   (Dart 3.13's pub rejects `--dev` combined with a descriptor, so the section goes in the
   `dev:` prefix. The descriptor follows a colon: Dart 3.11's pub, in Flutter 3.41, reads
   `sheriff@{…}` as a version constraint and fails.) `--ref` defaults to the ref deputy was built from: `main` between releases, and the
-  release's tag in a release commit (`v0.2.0` in v0.2.0). init never changes an existing `deputy.yaml` or sheriff dependency: when `--agent` or an
+  release's tag in a release commit (`v0.3.0` in v0.3.0). init never changes an existing `deputy.yaml` or sheriff dependency: when `--agent` or an
   explicit `--ref` asks for something else, it fails with `init.agent_differs` or
   `init.sheriff_differs`, and the hint gives the command that makes the change.
 - **Preconditions.** `generate` and `verify --agent` need a git work tree with no uncommitted
