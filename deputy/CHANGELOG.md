@@ -1,8 +1,14 @@
-## 0.2.0-dev (unreleased)
+## 0.2.0 (2026-12-27)
 
-- The brief's API sheet lists sheriff's 0.2 generators: `bigInts`,
-  `durations`, `dateTimes`, `bytes`, `runes`, `uris`, and `unicode: true` on
-  `strings` and `characters`.
+Goes with sheriff 0.2.0, installed with `--git-ref v0.2.0`.
+
+- `deputy init` pins sheriff at `v0.2.0` by default.
+- The brief embeds sheriff 0.2.0's API sheet and patterns, so agents see the
+  new generators (`bigInts`, `durations`, `dateTimes`, `bytes`, `runes`,
+  `uris`, `unicode: true`), `Alphabet`, unique lists, `checkProperty`,
+  `exhaustive:`, `generatorFor`, explicit examples, `deadline`, `target`,
+  the failure database, `law1`–`law4` and stateful `initialActions`,
+  `finalActions` and `exhaustive:`.
 
 ## 0.1.0 (2026-12-25)
 

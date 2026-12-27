@@ -1,4 +1,7 @@
-## 0.2.0-dev (unreleased)
+## 0.2.0 (2026-12-27)
+
+Parity with kiri_check and glados, and hegel's extras, as a git dependency
+(`ref: v0.2.0`). Nothing is on pub.dev yet.
 
 - **More generators (P1):** `bigInts`, `durations`, `dateTimes`, `bytes`,
   `runes` and `uris`, and `unicode: true` on `strings` and `characters` for

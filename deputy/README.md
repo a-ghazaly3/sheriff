@@ -41,7 +41,7 @@ nothing prompts without a terminal.
 deputy is installed globally, never added to an app:
 
 ```sh
-dart pub global activate --source git https://github.com/a-ghazaly3/sheriff.git --git-path deputy --git-ref v0.1.0
+dart pub global activate --source git https://github.com/a-ghazaly3/sheriff.git --git-path deputy --git-ref v0.2.0
 ```
 
 Change `--git-ref` to pick another version (`main` for the latest development one), and use the same ref for deputy and
@@ -86,13 +86,13 @@ real output of each command, run from the package root.
 
 ```console
 $ deputy init --agent print --skills
-deputy: adding sheriff: dart pub add 'dev:sheriff:{"git":{"url":"https://github.com/a-ghazaly3/sheriff.git","path":"sheriff","ref":"v0.1.0"}}'
+deputy: adding sheriff: dart pub add 'dev:sheriff:{"git":{"url":"https://github.com/a-ghazaly3/sheriff.git","path":"sheriff","ref":"v0.2.0"}}'
 deputy: installing skills: dart run skills@ get -p sheriff --all --agent claude
 deputy: this Dart SDK has no `dart run <package>@`, so deputy runs the activated skills CLI.
 deputy: installing skills: dart pub global run skills get -p sheriff --all --agent claude
 deputy: installing skills: dart pub global run skills get -p sheriff --all --agent codex
 deputy.yaml: created (agent: print)
-sheriff: added (git ref v0.1.0, in dev_dependencies) with `dart pub add`
+sheriff: added (git ref v0.2.0, in dev_dependencies) with `dart pub add`
 skills: installed in .claude/skills/ (sheriff-use-deputy, sheriff-write-properties)
 skills: installed in .agents/skills/ (sheriff-use-deputy, sheriff-write-properties)
 Next: write sheriff properties under test/sheriff/ and run them with `dart test`.
@@ -109,10 +109,10 @@ $ deputy doctor
 ok    dart    Dart 3.11.5
 skip  flutter Not needed: text_tools doesn't depend on the flutter SDK.
 ok    config  deputy.yaml: agent print, tests under test/sheriff.
-ok    sheriff sheriff 0.1.0 resolves (git ref v0.1.0, in dev_dependencies).
+ok    sheriff sheriff 0.2.0 resolves (git ref v0.2.0, in dev_dependencies).
 ok    git     A git work tree with nothing uncommitted outside test/, so deputy can undo what an agent changes.
 ok    agent   print: deputy writes the brief and runs no agent. Give the brief to yours.
-ok    skills  Installed in .claude/skills/ and .agents/skills/, the same files sheriff 0.1.0 ships.
+ok    skills  Installed in .claude/skills/ and .agents/skills/, the same files sheriff 0.2.0 ships.
 skip  lean    Not needed: the package has no proofs/ directory. Only `deputy prove` uses Lean.
 
 Ready: nothing to fix.
@@ -364,16 +364,16 @@ options and an example. Run every command from the package root.
 ### `deputy init`
 
 ```sh
-deputy init                          # deputy.yaml with agent: claude, sheriff at ref v0.1.0
+deputy init                          # deputy.yaml with agent: claude, sheriff at ref v0.2.0
 deputy init --agent print --skills   # the print agent, and sheriff's skills
 deputy init --agent print --ref main --json
 ```
 
-- It runs `dart pub add 'dev:sheriff:{"git":{"url":"https://github.com/a-ghazaly3/sheriff.git","path":"sheriff","ref":"v0.1.0"}}'`.
+- It runs `dart pub add 'dev:sheriff:{"git":{"url":"https://github.com/a-ghazaly3/sheriff.git","path":"sheriff","ref":"v0.2.0"}}'`.
   A Flutter package, one whose pubspec depends on the `flutter` SDK, gets
   `flutter pub add` instead.
-- `--ref` defaults to the ref this deputy was installed from: `v0.1.0` for
-  the v0.1.0 release, and `main` for a deputy installed from `main`.
+- `--ref` defaults to the ref this deputy was installed from: `v0.2.0` for
+  the v0.2.0 release, and `main` for a deputy installed from `main`.
 - `--skills` also installs sheriff's two agent skills,
   `sheriff-write-properties` and `sheriff-use-deputy`, into `.claude/skills/`
   and `.agents/skills/`, through `skills get`. On Dart 3.11 (Flutter 3.41),

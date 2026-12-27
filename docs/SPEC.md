@@ -732,7 +732,7 @@ the workspace's floor (D32).
 ### 6.1 Commands
 
 ```
-deputy init     [--agent claude|print|custom] [--ref v0.1.0] [--skills]
+deputy init     [--agent claude|print|custom] [--ref v0.2.0] [--skills]
 deputy doctor
 deputy scan     <file|dir>...
 deputy brief    <file>              print the brief, for an agent already in a session
@@ -751,7 +751,7 @@ SDK, a tool deputy ran failed or ran past its timeout), 64 means a usage error (
 not implemented yet, or it needs a terminal), and 70 means a bug in deputy.
 
 - **Installing deputy** (D29): `dart pub global activate --source git
-  https://github.com/a-ghazaly3/sheriff.git --git-path deputy --git-ref v0.1.0`. deputy is
+  https://github.com/a-ghazaly3/sheriff.git --git-path deputy --git-ref v0.2.0`. deputy is
   never added to the app.
 
 - **Flutter packages.** deputy treats a package as a Flutter package when its pubspec depends on
@@ -761,11 +761,11 @@ not implemented yet, or it needs a terminal), and 70 means a bug in deputy.
   <file>:<line>:<column> • <code>`). Formatting always uses `dart format`, which Flutter ships.
 - **`init`** writes `deputy.yaml`, adds sheriff as a git dev-dependency (D24), and with `--skills`
   installs the skills (§10.3). Running it again changes nothing that's already set up:
-  `dart pub add 'dev:sheriff:{"git":{"url":"https://github.com/a-ghazaly3/sheriff.git","path":"sheriff","ref":"v0.1.0"}}'`.
+  `dart pub add 'dev:sheriff:{"git":{"url":"https://github.com/a-ghazaly3/sheriff.git","path":"sheriff","ref":"v0.2.0"}}'`.
   (Dart 3.13's pub rejects `--dev` combined with a descriptor, so the section goes in the
   `dev:` prefix. The descriptor follows a colon: Dart 3.11's pub, in Flutter 3.41, reads
   `sheriff@{…}` as a version constraint and fails.) `--ref` defaults to the ref deputy was built from: `main` between releases, and the
-  release's tag in a release commit (`v0.1.0` in v0.1.0). init never changes an existing `deputy.yaml` or sheriff dependency: when `--agent` or an
+  release's tag in a release commit (`v0.2.0` in v0.2.0). init never changes an existing `deputy.yaml` or sheriff dependency: when `--agent` or an
   explicit `--ref` asks for something else, it fails with `init.agent_differs` or
   `init.sheriff_differs`, and the hint gives the command that makes the change.
 - **Preconditions.** `generate` and `verify --agent` need a git work tree with no uncommitted
@@ -1360,7 +1360,7 @@ Misuse errors in v0.1, each with its fix:
     `.dart_tool/package_config.json` (at the workspace root for a workspace member) doesn't list
     sheriff, or when the sheriff it resolves has another version than the one deputy was built
     with (`tool/embed_assets.dart` embeds it with the API sheet). The comparison is by version
-    only: sheriff keeps one `-dev` version (now `0.2.0-dev`) across commits on `main`, so a deputy and a sheriff from
+    only: sheriff keeps one `-dev` version (such as `0.2.0-dev`) across commits on `main`, so a deputy and a sheriff from
     different commits of the same version still pass.
   - `git`: a clean git work tree outside `test/`, the precondition of §6.1, with its error code.
     Fails when the configured agent runs, and warns for `print`, which runs none.
