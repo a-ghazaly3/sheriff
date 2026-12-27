@@ -1,3 +1,26 @@
+## Unreleased
+
+Gaps found moving the connect Retail suite to sheriff (P8, G1–G7 in
+`docs/PLAN-0.2.md`).
+
+- **The lock finds more properties.** A property with an interpolated name
+  (`'$name …'` in a loop) is found by a pattern and the line it ran from, so
+  `deputy verify <file>` no longer stops with exit 3 over another file. A
+  failing `checkProperty` locks its enclosing `test` or `testWidgets`, not
+  the whole file (D45).
+- **Fingerprint version 2** follows local imports to the helpers a property
+  uses, and ignores imports it doesn't use. Unchanged entries from 0.2 are
+  locked again with it (D45).
+- **`deputy triage <id> bug|wrong-property <reason>`** records why a
+  property failed; the report shows it. Clearing a lock still needs a fix or
+  `deputy approve` (D46).
+- `deputy init` adds `!deputy.lock` when `.gitignore` would ignore the lock,
+  and `deputy doctor` checks it.
+- `deputy init` at a pub workspace root fails with `package.workspace_root`,
+  naming the members to run it in.
+- `deputy doctor --for verify` checks only what `verify` needs (no git, no
+  agent).
+
 ## 0.2.0 (2026-12-27)
 
 Goes with sheriff 0.2.0, installed with `--git-ref v0.2.0`.
