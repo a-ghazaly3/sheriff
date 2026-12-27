@@ -17,6 +17,12 @@ Gaps found moving the connect Retail suite to sheriff (P8, G8–G13 in
   for each outcome: `cover: {'accepted': 10}`. A run whose steps don't reach
   it fails with a health check. Without `cover`, an action that came out one
   way at every step is listed in the record's `statistics.warnings` (D48).
+- **Typed results.** `action` infers `R`, the type `run` returns, so a
+  postcondition's or outcome's `result` has that type instead of
+  `Object?`: no casts. A `run` can return a record, such as
+  `(before: before, after: sut.state)`, to check the state before the step.
+  Breaking only for a call that writes its type arguments:
+  `action<M, S, A>(…)` becomes `action<M, S, A, R>(…)` (D49).
 - **`package:sheriff/flutter.dart`** exports everything but `Action`, which
   Flutter's widgets library also exports, and names it `StatefulAction`, so
   Flutter test files need no `hide Action` (D38).

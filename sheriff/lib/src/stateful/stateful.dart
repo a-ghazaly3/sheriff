@@ -155,7 +155,7 @@ Future<void> _steps(
     // Every Action is an ActionImpl. The upcast to Object? type arguments
     // always succeeds, and each call still checks its arguments' types.
     for (final action in behaviour.actions)
-      action as ActionImpl<Object?, Object?, Object?>,
+      action as ActionImpl<Object?, Object?, Object?, Object?>,
   ];
   if (actions.isEmpty) {
     misuse(
@@ -166,19 +166,19 @@ Future<void> _steps(
           '    ];',
     );
   }
-  List<ActionImpl<Object?, Object?, Object?>> impls(
+  List<ActionImpl<Object?, Object?, Object?, Object?>> impls(
     List<Action<Object?, Object?>> list,
   ) =>
       [
         for (final action in list)
-          action as ActionImpl<Object?, Object?, Object?>,
+          action as ActionImpl<Object?, Object?, Object?, Object?>,
       ];
   final initialActions = impls(behaviour.initialActions);
   final finalActions = impls(behaviour.finalActions);
   // Every action gets a tally before the first step, so one that never runs
   // still shows up, with nothing counted.
   ActionTally tally(
-    ActionImpl<Object?, Object?, Object?> action, {
+    ActionImpl<Object?, Object?, Object?, Object?> action, {
     required bool random,
   }) =>
       t.tally(
@@ -240,7 +240,8 @@ Future<void> _steps(
 
     // Draws an action's arguments, runs it, updates the model and checks the
     // postcondition and the invariants: one step.
-    Future<void> perform(ActionImpl<Object?, Object?, Object?> action) async {
+    Future<void> perform(
+        ActionImpl<Object?, Object?, Object?, Object?> action) async {
       record
         ..at(_Phase.args, action.name)
         ..scope.action = action.name;
@@ -272,7 +273,7 @@ Future<void> _steps(
     // The fixed steps of initialActions and finalActions, each skipped when
     // its precondition is false.
     Future<void> performFixed(
-      List<ActionImpl<Object?, Object?, Object?>> fixed,
+      List<ActionImpl<Object?, Object?, Object?, Object?>> fixed,
     ) async {
       for (final action in fixed) {
         record
@@ -387,7 +388,7 @@ Future<void> _checkInvariants(
 Never _noneEnabled(
   Object? model,
   int step,
-  List<ActionImpl<Object?, Object?, Object?>> actions,
+  List<ActionImpl<Object?, Object?, Object?, Object?>> actions,
 ) {
   final names = actions.map((a) => "'${a.name}'").join(', ');
   misuse(

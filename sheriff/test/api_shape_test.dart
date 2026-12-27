@@ -153,15 +153,14 @@ typedef StatefulSignature = void Function<M, S>(
     Map<String, dynamic>? onPlatform});
 
 /// `action` (spec §2.5).
-typedef ActionSignature = Action<M, S> Function<M, S, A>(
+typedef ActionSignature = Action<M, S> Function<M, S, A, R>(
   String name, {
   bool Function(M model)? precondition,
   A Function(TestCase t)? args,
-  required FutureOr<Object?> Function(S sut, A args) run,
+  required FutureOr<R> Function(S sut, A args) run,
   FutureOr<void> Function(M model, A args)? update,
-  FutureOr<void> Function(M model, S sut, A args, Object? result)?
-      postcondition,
-  String Function(M model, S sut, A args, Object? result)? outcome,
+  FutureOr<void> Function(M model, S sut, A args, R result)? postcondition,
+  String Function(M model, S sut, A args, R result)? outcome,
   Map<String, double> cover,
 });
 
@@ -629,7 +628,8 @@ final class CounterBehaviourInference extends Behaviour<CounterModel, Counter> {
         }, postcondition: (model, sut, by, result) {
           expectType<CounterModel>(model.exactType);
           expectType<int>(by.exactType);
-          expectType<Object?>(result.exactType);
+          // R is inferred from run: the result has run's type.
+          expectType<int>(result.exactType);
           expect(result, model.value);
         }),
         // Without `args`, the argument type is Object?, and the action's

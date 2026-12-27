@@ -351,14 +351,16 @@ final class Harness<S> {
 /// Made with [action]. Opaque to users.
 abstract final class Action<M, S> { String get name; }
 
-Action<M, S> action<M, S, A>(String name, {
+// 0.3: R, the type of run's result, is inferred from run, so postcondition and
+// outcome get a typed result. Before 0.3, action had no R and result was Object?.
+Action<M, S> action<M, S, A, R>(String name, {
   bool Function(M model)? precondition,
   A Function(TestCase t)? args,
-  required FutureOr<Object?> Function(S sut, A args) run,
+  required FutureOr<R> Function(S sut, A args) run,
   FutureOr<void> Function(M model, A args)? update,
-  FutureOr<void> Function(M model, S sut, A args, Object? result)? postcondition,  // 0.3: gets the SUT
-  String Function(M model, S sut, A args, Object? result)? outcome,                // 0.3
-  Map<String, double> cover = const {},                                            // 0.3
+  FutureOr<void> Function(M model, S sut, A args, R result)? postcondition,  // 0.3: gets the SUT
+  String Function(M model, S sut, A args, R result)? outcome,                // 0.3
+  Map<String, double> cover = const {},                                      // 0.3
 });
 
 final class Invariant<M, S> {

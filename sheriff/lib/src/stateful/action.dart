@@ -38,7 +38,9 @@ abstract final class Action<M, S> {
 typedef StatefulAction<M, S> = Action<M, S>;
 
 /// Makes an [Action] for a [Behaviour] with model [M] and system under test
-/// (SUT) [S]. [A] is the type of the action's arguments.
+/// (SUT) [S]. [A] is the type of the action's arguments, and [R] the type
+/// of what [run] returns, which [postcondition] and [outcome] get as
+/// `result`.
 ///
 /// One step that picks this action runs like this:
 ///
@@ -98,17 +100,30 @@ typedef StatefulAction<M, S> = Action<M, S>;
 /// ```
 ///
 /// It's a function, not an `Action` constructor, so that Dart infers [A]
-/// from [args]: inside a `List<Action<M, S>>`, the argument types of a
-/// constructor call would be inferred from the list instead.
-Action<M, S> action<M, S, A>(
+/// from [args] and [R] from [run]: inside a `List<Action<M, S>>`, the
+/// argument types of a constructor call would be inferred from the list
+/// instead. So `result` has [run]'s type, also when [run] is `async`, and a
+/// [run] can return a record to hand [postcondition] more than one value,
+/// such as the state before the step and after it:
+///
+/// ```dart
+/// action('submit',
+///     run: (sut, _) {
+///       final before = sut.state.count;
+///       sut.submit();
+///       return (before: before, after: sut.state.count);
+///     },
+///     postcondition: (model, sut, _, result) =>
+///         expect(result.after, result.before + 1))
+/// ```
+Action<M, S> action<M, S, A, R>(
   String name, {
   bool Function(M model)? precondition,
   A Function(TestCase t)? args,
-  required FutureOr<Object?> Function(S sut, A args) run,
+  required FutureOr<R> Function(S sut, A args) run,
   FutureOr<void> Function(M model, A args)? update,
-  FutureOr<void> Function(M model, S sut, A args, Object? result)?
-      postcondition,
-  String Function(M model, S sut, A args, Object? result)? outcome,
+  FutureOr<void> Function(M model, S sut, A args, R result)? postcondition,
+  String Function(M model, S sut, A args, R result)? outcome,
   Map<String, double> cover = const {},
 }) {
   if (name.trim().isEmpty) {
@@ -142,7 +157,7 @@ Action<M, S> action<M, S, A>(
       "action('$name', args: (t) => t.draw(integers(), label: 'x'), ...)",
     );
   }
-  return ActionImpl<M, S, A>(
+  return ActionImpl<M, S, A, R>(
     name,
     precondition: precondition,
     args: args,
@@ -157,20 +172,20 @@ Action<M, S> action<M, S, A>(
 /// The [Action] that [action] makes, with the calls the stateful runner
 /// needs.
 ///
-/// Its methods take and return the arguments as `Object?`, and cast them to
-/// [A] inside, so the runner can hold actions of different argument types in
-/// one list.
-final class ActionImpl<M, S, A> extends Action<M, S> {
+/// Its methods take and return the arguments and the result as `Object?`,
+/// and cast them to [A] and [R] inside, so the runner can hold actions of
+/// different types in one list.
+final class ActionImpl<M, S, A, R> extends Action<M, S> {
   /// An action called [name] made of the given functions.
   const ActionImpl(
     this.name, {
     required bool Function(M model)? precondition,
     required A Function(TestCase t)? args,
-    required FutureOr<Object?> Function(S sut, A args) run,
+    required FutureOr<R> Function(S sut, A args) run,
     required FutureOr<void> Function(M model, A args)? update,
-    required FutureOr<void> Function(M model, S sut, A args, Object? result)?
+    required FutureOr<void> Function(M model, S sut, A args, R result)?
         postcondition,
-    String Function(M model, S sut, A args, Object? result)? outcome,
+    String Function(M model, S sut, A args, R result)? outcome,
     this.cover = const {},
   })  : _precondition = precondition,
         _args = args,
@@ -185,11 +200,11 @@ final class ActionImpl<M, S, A> extends Action<M, S> {
 
   final bool Function(M model)? _precondition;
   final A Function(TestCase t)? _args;
-  final FutureOr<Object?> Function(S sut, A args) _run;
+  final FutureOr<R> Function(S sut, A args) _run;
   final FutureOr<void> Function(M model, A args)? _update;
-  final FutureOr<void> Function(M model, S sut, A args, Object? result)?
+  final FutureOr<void> Function(M model, S sut, A args, R result)?
       _postcondition;
-  final String Function(M model, S sut, A args, Object? result)? _outcome;
+  final String Function(M model, S sut, A args, R result)? _outcome;
 
   /// For each outcome to cover, the percentage of the action's steps that
   /// need it.
@@ -219,11 +234,11 @@ final class ActionImpl<M, S, A> extends Action<M, S> {
     Object? args,
     Object? result,
   ) =>
-      _postcondition?.call(model, sut, args as A, result);
+      _postcondition?.call(model, sut, args as A, result as R);
 
   /// The step's outcome, or `null` when the action names none.
   String? outcomeOf(M model, S sut, Object? args, Object? result) =>
-      _outcome?.call(model, sut, args as A, result);
+      _outcome?.call(model, sut, args as A, result as R);
 
   @override
   String toString() => "action('$name')";

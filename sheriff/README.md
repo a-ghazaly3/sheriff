@@ -530,6 +530,10 @@ void main() {
   through a `TestCase`, `run` on the system under test, `update` on the model,
   and an optional `postcondition` on `run`'s result, the updated model and the
   system under test as the step left it (`(model, sut, args, result)`).
+  `result` has the type `run` returns, which Dart infers, also for an
+  `async` `run`. To check the state before the step as well, return a record
+  from `run`, such as `(before: before, after: sut.state)`, and read
+  `result.before` in the postcondition.
 - A property can pass without its checks ever running: if every submit is
   refused, nothing that follows an accepted submit is tested. An action whose
   step can go more than one way names its `outcome`, from the same values as
@@ -539,7 +543,7 @@ void main() {
   action('submit',
       run: (sut, _) => sut.submit(),
       outcome: (model, sut, _, accepted) =>
-          accepted == true ? 'accepted' : 'refused',
+          accepted ? 'accepted' : 'refused',
       cover: {'accepted': 10, 'refused': 10})
   ```
 

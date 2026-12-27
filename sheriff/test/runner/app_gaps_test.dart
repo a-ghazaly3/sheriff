@@ -136,7 +136,7 @@ void main() {
 
     test('cover without an outcome, or with a bad percentage, is misuse', () {
       expect(
-        () => action<int, int, Object?>('submit',
+        () => action<int, int, Object?, Object?>('submit',
             run: (sut, _) => null, cover: {'accepted': 5}),
         throwsA(isA<ArgumentError>().having(
           (e) => e.message,
@@ -147,7 +147,7 @@ void main() {
       );
       for (final percent in [0.0, -1.0, 101.0, double.nan]) {
         expect(
-          () => action<int, int, Object?>('submit',
+          () => action<int, int, Object?, Object?>('submit',
               run: (sut, _) => null,
               outcome: (model, sut, _, result) => 'accepted',
               cover: {'accepted': percent}),
@@ -171,6 +171,21 @@ void main() {
       );
       expect(seen, isNotEmpty);
       expect(seen.every((s) => s == 'postcondition saw the fill'), isTrue);
+    });
+  });
+
+  group('a typed result', () {
+    test(
+        'a run that returns a record, or is async, hands the postcondition '
+        "its type, so it can check the state before the step", () async {
+      final checked = <String>[];
+      await runStateful(
+        description: 'count',
+        behaviour: _Count(checked),
+        settings: const Settings(seed: 1, runs: 10, maxSteps: 10),
+        overrides: const SheriffOverrides(),
+      );
+      expect(checked, containsAll(['add', 'read']));
     });
   });
 
@@ -432,10 +447,12 @@ final class _Submit extends Behaviour<List<String>, List<String>> {
         action('submit',
             precondition: (model) => model.isNotEmpty,
             run: (sut, _) => accepts,
+            // A closure inside `? :` is typed before R is inferred, so it
+            // names the result's type itself.
             outcome: outcome
-                ? (model, sut, _, accepted) {
+                ? (model, sut, _, bool accepted) {
                     if (outcomeThrows) throw StateError('no outcome');
-                    return accepted == true ? 'accepted' : 'refused';
+                    return accepted ? 'accepted' : 'refused';
                   }
                 : null,
             cover: cover),
@@ -443,6 +460,48 @@ final class _Submit extends Behaviour<List<String>, List<String>> {
 
   @override
   List<Invariant<List<String>, List<String>>> get properties => [];
+}
+
+/// A counter whose `add` returns the count before and after the step, and
+/// whose `read` is async.
+final class _Count extends Behaviour<List<int>, List<int>> {
+  _Count(this.checked);
+
+  final List<String> checked;
+
+  @override
+  Harness<List<int>> get harness => Harness(create: () => <int>[]);
+
+  @override
+  List<int> initial() => [];
+
+  @override
+  List<Action<List<int>, List<int>>> get actions => [
+        action('add',
+            run: (sut, _) {
+              final before = sut.length;
+              sut.add(1);
+              return (before: before, after: sut.length);
+            },
+            update: (model, _) => model.add(1),
+            postcondition: (model, sut, _, result) {
+              // No casts: result is ({int after, int before}).
+              final int before = result.before;
+              expect(result.after, before + 1);
+              checked.add('add');
+            }),
+        action('read', run: (sut, _) async {
+          await Future<void>.value();
+          return sut.length;
+        }, postcondition: (model, sut, _, length) {
+          final int count = length;
+          expect(count, model.length);
+          checked.add('read');
+        }),
+      ];
+
+  @override
+  List<Invariant<List<int>, List<int>>> get properties => [];
 }
 
 Future<void> _run(void Function(TestCase t) body) => runProperty(

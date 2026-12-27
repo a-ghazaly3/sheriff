@@ -462,10 +462,16 @@ checks every invariant after every step. A failure is shrunk to a short sequence
   as a full step, before or after the random ones, and is skipped when its precondition is false.
 - `Harness<S>({required FutureOr<S> Function() create, FutureOr<void> Function(S sut)? dispose})`:
   makes a fresh SUT per case, and disposes of it when the case ends, pass or fail.
-- `Action<M, S> action<M, S, A>(String name, {bool Function(M model)? precondition, A Function(TestCase t)? args, required FutureOr<Object?> Function(S sut, A args) run, FutureOr<void> Function(M model, A args)? update, FutureOr<void> Function(M model, S sut, A args, Object? result)? postcondition, String Function(M model, S sut, A args, Object? result)? outcome, Map<String, double> cover = const {}})`:
+- `Action<M, S> action<M, S, A, R>(String name, {bool Function(M model)? precondition, A Function(TestCase t)? args, required FutureOr<R> Function(S sut, A args) run, FutureOr<void> Function(M model, A args)? update, FutureOr<void> Function(M model, S sut, A args, R result)? postcondition, String Function(M model, S sut, A args, R result)? outcome, Map<String, double> cover = const {}})`:
   makes one kind of step. A step checks `precondition` on the model, draws `args` (label each
   draw), runs `run` on the SUT, applies `update` to the model, then checks `postcondition`
   against `run`'s result, the updated model and the SUT as the step left it. Without `args`, the arguments are `null` (write `_`).
+  Dart infers `A` from `args` and `R` from `run`, so `result` has `run`'s type, also for an
+  `async` `run`: never cast it, and never write the type arguments. (A function passed as
+  `cond ? (model, sut, args, result) => … : null` is typed before `R` is known: name the
+  result's type there, `(model, sut, args, bool result)`.) To hand the postcondition
+  the state before the step too, return a record from `run`:
+  `return (before: before, after: sut.state);`, then read `result.before`.
   `outcome` names how the step came out (`'accepted'`, `'refused'`), from the same values as
   `postcondition`, and `cover` asks for a share of the action's steps, in percent, for each
   outcome: `cover: {'accepted': 10, 'refused': 10}`. `cover` needs `outcome`.
@@ -638,7 +644,7 @@ final class SignUpBehaviour extends Behaviour<SignUpModel, SignUp> {
                 expect(accepted, validName(model.name)),
             // Name how the step came out, and ask for a share of each.
             outcome: (model, sut, _, accepted) =>
-                accepted == true ? 'accepted' : 'refused',
+                accepted ? 'accepted' : 'refused',
             cover: {'accepted': 10, 'refused': 10}),
       ];
 

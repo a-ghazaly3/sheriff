@@ -200,7 +200,8 @@ void main() => stateful('TodoList matches its model', TodoBehaviour());
   it from `run`. Invariants run after it.
 - A behaviour can pass without testing anything, when an action never succeeds. Every action
   whose step can go more than one way names its outcome and covers each:
-  `outcome: (model, sut, _, ok) => ok == true ? 'accepted' : 'refused', cover: {'accepted': 10, 'refused': 10}`.
+  `outcome: (model, sut, _, ok) => ok ? 'accepted' : 'refused', cover: {'accepted': 10, 'refused': 10}`.
+  `result` (here `ok`) has `run`'s type: Dart infers it, so never cast it.
 - `precondition` guards actions that need a non-empty model or pool. Without one, a draw from an
   empty pool throws with the precondition to add.
 - `Settings(maxSteps: 20)` shortens sequences (default 50). Random cases run near `maxSteps`
