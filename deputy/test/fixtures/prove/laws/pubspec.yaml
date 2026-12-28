@@ -1,0 +1,9 @@
+# A package for the prove parser's tests (test/prove/parser_test.dart). The
+# test copies it and writes its package config, so it is never resolved here.
+name: laws
+environment:
+  sdk: ^3.5.0
+
+dev_dependencies:
+  sheriff: any
+  test: any
