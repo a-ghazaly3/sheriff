@@ -924,6 +924,7 @@ usually comes down to.
 | `tool.not_found` | 4 | A tool deputy runs, `dart`, `flutter` or `git`, isn't on `PATH`; `scan` found no Dart SDK; or `init --skills` on Dart 3.11 found no activated skills CLI. | Install the tool and put it on `PATH`, set `DART_SDK`, or run `dart pub global activate skills`. |
 | `tool.failed` | 4 | A tool deputy ran failed, e.g. `pub get --enforce-lockfile` when `pubspec.lock` doesn't match `pubspec.yaml`. The message shows what it printed. | Run the command from the message yourself, and fix what it reports. |
 | `tool.timed_out` | 4 | A tool deputy ran didn't finish in time, and deputy stopped it. For `dart test`, the message names the tests still running. | Find the test that hangs or runs long, and fix it. |
+| `lean.not_found` | 4 | `deputy prove` or `verify --proofs` needs Lean, and `lake` isn't on `PATH`. | Install Lean with elan (`brew install elan-init`, or the elan-init script), which reads the toolchain from `proofs/lean-toolchain`. |
 | `verify.no_tests` | 64 | `verify` found no tests: no `_test.dart` files under `tests` from `deputy.yaml` or in a directory given, or test files that declare no tests. | Write properties there, or `deputy generate lib/<file>.dart`. |
 
 ### Git

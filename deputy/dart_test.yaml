@@ -4,3 +4,7 @@ tags:
   # and about 1.5 minutes within deputy's whole suite on CI. Skip it with
   # `dart test -x e2e`.
   e2e:
+  # Tests that run the Lean toolchain (`lake`) for deputy prove (spec §7).
+  # They skip when `lake` isn't on PATH; CI's proofs job installs Lean and
+  # runs them. Leave them out with `dart test -x lean`.
+  lean:

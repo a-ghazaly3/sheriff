@@ -103,6 +103,10 @@ enum ErrorCode {
   /// finish in time, and deputy stopped it.
   toolTimedOut('tool.timed_out', ExitCodes.blocked),
 
+  /// `deputy prove` or `verify --proofs` needs Lean, and `lake` isn't on
+  /// `PATH`.
+  leanNotFound('lean.not_found', ExitCodes.blocked),
+
   /// `verify` found no tests: no test files under `tests` from
   /// `deputy.yaml`, or test files that declare no tests.
   verifyNoTests('verify.no_tests', ExitCodes.usage),
