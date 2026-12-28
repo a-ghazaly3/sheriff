@@ -179,42 +179,6 @@ const goldLaw = Law(
   imports: _imports,
 );
 
-/// What the translator writes for [discountLaw] and [goldLaw] (spec §7.3),
-/// by hand until the translator lands.
-const generatedLean = <String, String>{
-  'Generated/Types.lean': '''
-import Sheriff.Prelude
-
-inductive Types.Tier where
-  | basic
-  | gold
-  deriving DecidableEq, Repr
-''',
-  'Generated/Statements.lean': '''
-import Sheriff.Prelude
-import Generated.Types
-
-set_option linter.unusedVariables false
-
-def Assume.discount_never_raises (applyDiscount : Int64 → Int64 → Int64)
-    (discount subtotal : Int64) : Bool :=
-  decide (discount ≥ (0 : Int64)) && decide (subtotal ≥ (0 : Int64))
-
-def Check.discount_never_raises (applyDiscount : Int64 → Int64 → Int64)
-    (discount subtotal : Int64) : Bool :=
-  decide (applyDiscount subtotal discount ≤ subtotal)
-
-def Assume.gold_never_costs_more (price : Types.Tier → Int64 → Bool → Int64)
-    (tier : Types.Tier) (amount : Int64) (member : Bool) : Bool :=
-  decide (amount ≥ (0 : Int64))
-
-def Check.gold_never_costs_more (price : Types.Tier → Int64 → Bool → Int64)
-    (tier : Types.Tier) (amount : Int64) (member : Bool) : Bool :=
-  let base := price Types.Tier.basic amount member
-  decide (price tier amount member ≤ base)
-''',
-};
-
 /// Models that match the Dart code.
 const goodModels = <String, String>{
   'Models/Discount.lean': '''

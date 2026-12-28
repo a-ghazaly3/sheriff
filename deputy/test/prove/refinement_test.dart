@@ -9,6 +9,7 @@ import 'package:deputy/src/prove/lean.dart';
 import 'package:deputy/src/prove/project.dart';
 import 'package:deputy/src/prove/refinement.dart';
 import 'package:deputy/src/prove/server.dart';
+import 'package:deputy/src/prove/translator.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -295,7 +296,7 @@ void main() {
         await createShop(root.path);
         final project = ProofsProject(root.path)
           ..write({
-            ...generatedLean,
+            ...translate([discountLaw(), goldLaw]).files,
             ...goodModels,
             'Server.lean': serverLean([discountLaw(), goldLaw]),
           });

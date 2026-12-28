@@ -174,6 +174,7 @@ final _scenarios = <String, Future<Run> Function()>{
   'verify-passed': () => _verify([('passing', 0)]),
   'verify-failed': () => _verify([('failing', 1)]),
   'verify-load-error': () => _verify([('load_error', 1)]),
+  'verify-proofs-none': () => _verify([('passing', 0)], proofs: true),
   'verify-compile-errors': () => _verify(const [], analyses: [(_typeError, 3)]),
   'verify-fixed-by-agent': () async {
     final dir = _codecRepo();
@@ -318,12 +319,13 @@ const _typeError =
 Future<Run> _verify(
   List<(String, int)> tests, {
   List<(String, int)> analyses = const [],
+  bool proofs = false,
 }) async {
   final dir = package(dartPubspec);
   writeFiles(dir, {'test/sheriff/codec_test.dart': 'void main() {}\n'});
   return _normalized(
     await deputy(
-      ['verify', '--json'],
+      ['verify', if (proofs) '--proofs', '--json'],
       directory: dir.path,
       processes: FakeTools(dir, analyses: analyses, tests: tests).runner,
     ),
@@ -565,6 +567,7 @@ void main() {
           'verify-passed',
           'verify-failed',
           'verify-load-error',
+          'verify-proofs-none',
           'verify-compile-errors',
           'verify-fixed-by-agent',
           'verify-gave-up',
@@ -572,6 +575,35 @@ void main() {
         ]) {
           expect(valid(recorded(name)), isTrue, reason: name);
         }
+      });
+
+      test('with a proven law that has no wording, or a stale one that '
+          'has', () {
+        final law = <String, Object?>{
+          'id': 'discount_never_raises',
+          'name': 'discount never raises',
+          'file': 'test/laws_test.dart',
+          'theorem': 'Theorems.discount_never_raises',
+          'status': 'proven',
+          'reason': null,
+          'refined': false,
+          'gate': <Object?>[],
+          'mismatches': <Object?>[],
+          'refinementProblems': <Object?>[],
+          'wording': 'proven for every input.',
+        };
+        final document = recorded('verify-proofs-none');
+        document['proofs'] = {
+          'lean': 'Lake version 5.0.0',
+          'laws': [law],
+        };
+        expect(valid(document), isTrue);
+        law['wording'] = null;
+        expect(valid(document), isFalse);
+        law['status'] = 'stale';
+        expect(valid(document), isTrue);
+        law['wording'] = 'proven for every input.';
+        expect(valid(document), isFalse);
       });
 
       test('that passed with analysis errors', () {

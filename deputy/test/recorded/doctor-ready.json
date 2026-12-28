@@ -67,7 +67,7 @@
     {
       "id": "lean",
       "status": "skipped",
-      "message": "Not needed: the package has no proofs/ directory. Only `deputy prove` uses Lean.",
+      "message": "Not needed: the package has no proofs/ directory. Only `deputy prove` and `deputy verify --proofs` use Lean.",
       "hint": null,
       "code": null
     }

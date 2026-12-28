@@ -79,7 +79,9 @@ final class ProofEntry {
         ],
         toolchain: json['toolchain']! as String,
         platform: json['platform']! as String,
-        evidence: (json['evidence']! as Map).cast(),
+        evidence: RefinementEvidence.fromJson(
+          (json['evidence']! as Map).cast(),
+        ),
       );
 
   final String id;
@@ -102,8 +104,8 @@ final class ProofEntry {
   /// (D35).
   final String platform;
 
-  /// The refinement evidence (spec §7.6), as `RefinementEvidence.toJson`.
-  final Map<String, Object?> evidence;
+  /// The refinement evidence (spec §7.6).
+  final RefinementEvidence evidence;
 
   Map<String, Object?> toJson() => {
     'file': file,
@@ -114,7 +116,7 @@ final class ProofEntry {
     'models': [for (final m in models) m.toJson()],
     'toolchain': toolchain,
     'platform': platform,
-    'evidence': evidence,
+    'evidence': evidence.toJson(),
   };
 }
 
@@ -168,7 +170,7 @@ final class ProofsLock {
       models: [for (final m in law.models) LockedModel.of(m)],
       toolchain: leanToolchain,
       platform: 'vm',
-      evidence: evidence.toJson(),
+      evidence: evidence,
     );
   }
 

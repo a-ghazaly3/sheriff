@@ -136,6 +136,25 @@ void main() {
         'lakefile.lean',
       ]);
     });
+
+    test('names a missing model or proof module, once each', () {
+      final law = discountLaw();
+      expect(gate.checkWritten([law, law]).map((g) => g.file), [
+        'Models/Discount.lean',
+        'Proofs/DiscountNeverRaises.lean',
+        'Proofs/DiscountNeverRaises.lean',
+      ]);
+      expect(
+        gate.checkWritten([law]).first.message,
+        contains(
+          '`def applyDiscount : Int64 → Int64 → Int64` in '
+          '`namespace Models.Discount`',
+        ),
+      );
+      write('Models/Discount.lean', '');
+      write('Proofs/DiscountNeverRaises.lean', '');
+      expect(gate.checkWritten([law]), isEmpty);
+    });
   });
 
   group('buildErrors', () {

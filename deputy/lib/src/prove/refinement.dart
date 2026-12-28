@@ -117,6 +117,18 @@ class RefinementEvidence {
     required this.seeds,
   });
 
+  /// The evidence [toJson] wrote, as `proofs/deputy.lock` keeps it.
+  factory RefinementEvidence.fromJson(Map<String, Object?> json) {
+    final exhaustive = (json['exhaustive']! as Map).cast<String, Object?>();
+    final random = (json['random']! as Map).cast<String, Object?>();
+    return RefinementEvidence(
+      exhaustiveCases: exhaustive['cases']! as int,
+      exhaustComplete: exhaustive['complete']! as bool,
+      randomCases: random['cases']! as int,
+      seeds: [for (final s in json['seeds']! as List) s as String],
+    );
+  }
+
   /// Cases the exhaust phase explored.
   final int exhaustiveCases;
 

@@ -130,3 +130,9 @@ lock and setup fixes in deputy, and in sheriff postconditions that get the SUT, 
 and the new generators. It is 0.3.0, not 0.2.1, because stateful properties need changes
 (spec §2.5, the sheriff CHANGELOG). `deputy init` pins sheriff at `v0.3.0`. Left: F1 (a fake
 clock) and X1 (Lean proofs, stream C).
+
+**2026-12-28:** X1 is in review: stream C's C1–C7. `deputy prove` proves laws with Lean 4 (the
+pinned `proofs/` project, the law-subset parser, the translator, the gate, the model server with
+the refinement and translation check, agent rounds with proposals, and `proofs/deputy.lock`), and
+`deputy verify --proofs` checks the proven laws later (D50–D54). The cart's discount law is proven
+in `examples/cart/proofs/`, and CI's new `proofs` job checks it. Left: F1 (a fake clock).

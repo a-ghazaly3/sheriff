@@ -16,6 +16,7 @@ import '../guard.dart';
 import '../host.dart';
 import '../package.dart';
 import '../verify/tools.dart';
+import 'attempt.dart';
 import 'brief.dart';
 import 'gate.dart';
 import 'law.dart';
@@ -26,7 +27,6 @@ import 'project.dart';
 import 'proofs_lock.dart';
 import 'proposals.dart';
 import 'refinement.dart';
-import 'server.dart';
 import 'translator.dart';
 
 /// How proving one law ended (spec §7.7).
@@ -258,7 +258,12 @@ class Prover {
         rerun: rerun,
         tools: tools,
       );
-  late final Gate gate = Gate(project: project, lean: lean);
+  late final ProofPipeline pipeline = ProofPipeline(
+    project: project,
+    lean: lean,
+    refinement: refinement,
+    log: log,
+  );
 
   Future<ProveOutcome> prove() async {
     var parsed = await _parse();
@@ -268,14 +273,14 @@ class Prover {
     final proveRounds = <ProveRound>[];
     final proposals = <String, List<ProposalOutcome>>{};
     var feedback = const ProveFeedback();
-    late _Attempt attempt;
+    late ProofAttempt attempt;
     for (var round = 1; ; round++) {
       final handled = await _handleProposals(parsed);
       for (final o in handled.outcomes) {
         (proposals[o.proposal.law] ??= []).add(o);
       }
       if (handled.edited) parsed = await _parse();
-      attempt = await _attempt(parsed.laws);
+      attempt = await pipeline.attempt(parsed.laws);
       final done = attempt.proven.length == parsed.laws.length;
       final runsAgent = agent != null && round <= rounds;
       if (done || !runsAgent) break;
@@ -327,94 +332,6 @@ class Prover {
     }
     return _Parsed(laws, unsupported);
   }
-
-  /// Writes the project for [laws] and runs the gate. When it fails because
-  /// of some laws' own files, it runs again without them, so the others can
-  /// still be proven; then the refinement runs on what passed.
-  Future<_Attempt> _attempt(List<Law> laws) async {
-    var included = laws;
-    var (translation, result) = await _gate(included, laws);
-    final failed = <Law, List<GateProblem>>{};
-    if (!result.passed) {
-      final blamed = {
-        for (final law in included)
-          if (_blames(result, law)) law,
-      };
-      if (blamed.isNotEmpty && blamed.length < included.length) {
-        for (final law in included) {
-          failed[law] = result.about(law).toList();
-        }
-        included = [
-          for (final law in included)
-            if (!blamed.contains(law)) law,
-        ];
-        log(
-          'deputy: the gate failed for ${_names(blamed)}; checking the '
-          'other ${included.length} without them.',
-        );
-        (translation, result) = await _gate(included, laws);
-      }
-    }
-    if (!result.passed) {
-      for (final law in included) {
-        failed[law] = result.about(law).toList();
-      }
-      return _Attempt(translation, result, failed, const [], const {});
-    }
-    for (final law in included) {
-      failed.remove(law);
-    }
-    final server = await lean.build('server');
-    if (server.exitCode != 0) {
-      throw DeputyException(
-        ErrorCode.toolFailed,
-        'The model server didn\'t build: '
-        '${firstLines(server.stderr, server.stdout)}',
-        hint:
-            'Run `lake build server` in ${project.root} to see the whole '
-            'output. Server.lean is generated: report this as a deputy bug.',
-      );
-    }
-    final refinements = await refinement.run(included);
-    return _Attempt(translation, result, failed, refinements, {
-      for (final r in refinements)
-        if (r.passed) r.law,
-    });
-  }
-
-  /// Translates [included] (out of [all]), writes the project and runs the
-  /// gate.
-  Future<(Translation, GateResult)> _gate(
-    List<Law> included,
-    List<Law> all,
-  ) async {
-    final translation = translate(included);
-    final expected = {
-      ...fixedFiles,
-      ...translation.files,
-      'Server.lean': serverLean([for (final t in translation.laws) t.law]),
-    };
-    project.write(expected);
-    final ignored = {
-      for (final law in all)
-        if (!included.contains(law)) moduleFileOf(law.proofModule),
-    };
-    final result = await gate.run(
-      expected: expected,
-      laws: [for (final t in translation.laws) t.law],
-      ignored: ignored,
-    );
-    return (translation, result);
-  }
-
-  /// Whether a problem of [result] is in [law]'s own proof: its proof file,
-  /// or its theorem.
-  bool _blames(GateResult result, Law law) => result.problems.any(
-    (g) =>
-        g.file == moduleFileOf(law.proofModule) ||
-        g.message.contains(law.theorem) ||
-        g.message.contains(law.proofTheorem),
-  );
 
   /// Runs agent round [round]. Returns whether to go on: false when the
   /// agent was handed off (`print`).
@@ -568,7 +485,7 @@ class Prover {
 
   /// Records the proven laws in the lock, and drops the entries of laws in
   /// these files that aren't proven now.
-  void _record(_Attempt attempt) {
+  void _record(ProofAttempt attempt) {
     final lock = ProofsLock.read(project.lockFile);
     final relative = {
       for (final f in files)
@@ -578,13 +495,10 @@ class Prover {
     for (final translated in attempt.translation.laws) {
       final law = translated.law;
       if (!attempt.proven.contains(law)) continue;
-      final evidence = attempt.refinements
-          .firstWhere((r) => r.law == law)
-          .evidence;
       lock.prove(
         law,
         statementHash: translated.statementHash,
-        evidence: evidence,
+        evidence: attempt.refinementOf(law)!.evidence,
       );
     }
     lock.write(project.lockFile);
@@ -592,14 +506,12 @@ class Prover {
 
   List<LawProof> _results(
     _Parsed parsed,
-    _Attempt attempt,
+    ProofAttempt attempt,
     Map<String, List<ProposalOutcome>> proposals,
   ) {
     final results = <LawProof>[];
     for (final law in parsed.laws) {
-      final refinement = attempt.refinements
-          .where((r) => r.law == law)
-          .firstOrNull;
+      final refinement = attempt.refinementOf(law);
       final outcomes = proposals[law.id] ?? const [];
       final status = attempt.proven.contains(law)
           ? LawProofStatus.proven
@@ -668,32 +580,11 @@ String provenWording(Law law, RefinementEvidence evidence) {
 String _thousands(int n) =>
     n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
 
-String _names(Iterable<Law> laws) => laws.map((l) => '"${l.name}"').join(', ');
-
 final class _Parsed {
   const _Parsed(this.laws, this.unsupported);
 
   final List<Law> laws;
   final List<Unsupported> unsupported;
-}
-
-final class _Attempt {
-  const _Attempt(
-    this.translation,
-    this.gate,
-    this.failed,
-    this.refinements,
-    this.proven,
-  );
-
-  final Translation translation;
-  final GateResult gate;
-
-  /// The gate's problems for each law it failed.
-  final Map<Law, List<GateProblem>> failed;
-
-  final List<LawRefinement> refinements;
-  final Set<Law> proven;
 }
 
 final class _Handled {

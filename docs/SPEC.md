@@ -771,7 +771,8 @@ the workspace's floor (D32).
 | check | `dart pub get`, `dart format --set-exit-if-changed .`, `dart analyze --fatal-infos` |
 | rules | fail if `sheriff/lib` imports `dart:io` outside `platform/env_io.dart`; fail if `sheriff/lib` uses `Random` from `dart:math`; `tool/sync_skill_examples.dart --check` (§10, A17) |
 | skills | `skills_lint` 0.5.2 on `sheriff/skills/` (§10.3). 0.5.3 and later need Dart 3.12. A separate job, so that branch protection can require it on its own. |
-| vm | `dart test` in `sheriff`, `deputy` and `examples/cart` |
+| vm | `dart test` in `sheriff`, `deputy` and `examples/cart`. deputy's tests tagged `lean` skip there, since the job has no Lean. |
+| proofs | installs elan 4.5.0 and the toolchain in `examples/cart/proofs/lean-toolchain` (cached), runs `dart test -t lean` in `deputy`, then `deputy verify test/laws --proofs --json` in `examples/cart` and fails unless every law in its proofs lock is `proven` (§7.8, §7.10) |
 | web | `dart test -p chrome` and `dart test -p chrome --compiler dart2wasm` in `sheriff`. Not required for v0.1 (D34): the job runs with `continue-on-error`, and branch protection doesn't require it. |
 | min-sdk | resolve, analyze and test `sheriff` with Dart 3.5.0, its lowest supported SDK (D30) |
 | flutter-compat | on Flutter 3.41.9, whose `flutter_test` pins `test_api` 0.7.10 (R3), run `sheriff/tool/flutter_compat.sh` (ticket A4): it creates a throwaway app, adds `sheriff` as a path dev-dependency, and runs the tests in `sheriff/tool/flutter_compat/` under `flutter test`. It checks that passing properties, `stateful` and a widget test pass silently, that failing ones print a shrunk report and a reproduce string, and that `SHERIFF_SEED`, `SHERIFF_RUNS` and `SHERIFF_REPORT` reach sheriff as environment variables and as `--dart-define` values (§2.3), with the environment variable winning. Not a required check yet. |
@@ -1132,6 +1133,7 @@ loop
   on load or compile errors: send them to the agent, round++, retry
   stop when round > rounds (exit 2)
 check the property lock (exit 3 on a violation)
+with --proofs: check the proofs lock (§7.8; it doesn't change the exit code)
 write the report
 ```
 
@@ -1359,6 +1361,8 @@ agent never writes a statement.
 1. **`files`.** The fixed and generated files (`Server.lean` included) are byte-identical to fresh
    output. Every other file under `proofs/` (outside `.lake/`) is under `Models/` or `Proofs/`, or
    is `lake-manifest.json` or `deputy.lock`. An extra `lakefile.lean` would change the build.
+   Each law's proof module and each model module its laws import exist; otherwise the problem
+   names the missing file and what goes in it (lake itself says only "no such file").
 2. **`banned`.** With comments (`--` and nested `/- -/`) stripped, no agent file contains, as a
    word: `sorry`, `admit`, `axiom`, `unsafe`, `implemented_by`, `extern`, `native_decide`,
    `bv_decide`, `run_cmd`, `run_tac`, `run_meta`, `run_elab`, `elab`, `elab_rules`, `macro`,
@@ -1450,8 +1454,9 @@ deputy prove <test file>... [--agent <name>] [--rounds 3] [--json]
    and an agent is set, the agent gets the prove brief (`.dart_tool/deputy/prove/brief-<n>.md`)
    with the gate's problems and the mismatches, and may change only `proofs/Models/` and
    `proofs/Proofs/`, plus `.dart_tool/deputy/prove/proposals.json` (guard policy `prove`,
-   `guard.outside_proofs`). Claude Code may also run `lake -d proofs build` and `lake -d proofs
-   env lean`. Then the gate runs again, for at most `rounds` rounds. With `--agent print` deputy
+   `guard.outside_proofs`). Claude Code may also run `lake +<toolchain> -d proofs build` and
+   `lake +<toolchain> -d proofs env lean` (elan takes the toolchain from the working directory,
+   not from `-d`, so it's named). Then the gate runs again, for at most `rounds` rounds. With `--agent print` deputy
    writes the brief and stops. An agent may also have run `deputy prove` itself, with no
    `--agent`, after writing the files. A run with an agent needs a clean work tree outside
    `test/` and `proofs/` (§6.1).
@@ -1486,15 +1491,31 @@ by id: `file`, `name`, `theorem`, `lawHash` (§7.1), `statementHash` (SHA-256 of
 `Assume`/`Check`/`Statement` text), `models` (each model function's library, name and source hash),
 `toolchain`, `platform` (`vm`: proofs model native 64-bit ints, D35), and `evidence` (§7.6).
 
-`deputy verify --proofs` runs the usual verify, then for each lock entry:
+`deputy verify --proofs` runs the usual verify, then checks every lock entry, in id order (not
+only those of the test files verify ran):
 
-- the law's source or statement changed: **stale**, tested or exhaustive until proven again;
-- a model function's Dart source changed: refinement runs again with no agent, and the proven
-  verdict is restored when it passes (design §8.8), or drops to tested on a mismatch;
-- otherwise the gate runs again (Lean must be installed), and the law keeps **proven**.
+- the law's test file is gone, the law isn't there (renamed, removed, or outside the subset now),
+  its `lawHash` changed, or its translation's `statementHash` did: **stale**, tested or exhaustive
+  until `deputy prove` proves it again;
+- otherwise the gate runs on the remaining laws (Lean must be installed; without it,
+  `lean.not_found`, exit 4), leaving out the proof modules of stale laws. A law it fails is
+  **gate-failed**;
+- a law that passes the gate and whose model functions' source hashes changed has its refinement
+  run again with no agent: when it passes the law stays **proven** (design §8.8) and its lock entry
+  takes the new hashes and evidence; on a mismatch it's **mismatch**, and the entry is left as it
+  was;
+- any other law that passes the gate stays **proven**, with the evidence in its entry.
 
-The verify report and `deputy.verify/1` list each law's proof status. A stale or failed proof
-doesn't change verify's exit code: the law's own test still decides it.
+verify doesn't remove stale or failed entries: `deputy prove` replaces them. Without a lock, or
+with an empty one, the check runs no Lean.
+
+The verify report gets a `## Proofs` section and its JSON a `proofs` field; `deputy.verify/1` gets
+`proofs`: `null` without the flag, otherwise `lean` (`lake --version`'s first line, or `null` when
+no law needed Lean) and `laws`, one per entry with `id`, `name`, `file`, `theorem`, `status`
+(`proven`, `stale`, `gate-failed`, `mismatch`), `reason`, `refined` (whether the refinement ran
+again), `gate`, `mismatches`, `refinementProblems` and, for a proven law only, `wording` (§4.3). A
+stale or failed proof doesn't change verify's exit code: the law's own test still decides it. So
+CI checks the statuses in the JSON (§5).
 
 ### 7.9 Writing proofs
 
@@ -1510,8 +1531,10 @@ so the agent proposes one and sheriff checks it against the Dart code, as design
 amount to pay`, with `assume(discount >= 0)` and `assume(subtotal >= 0)`. Without the second
 assumption the proof can't be completed: the model wraps at the smallest `int` like Dart, and
 sheriff confirms the counterexample `subtotal = -9223372036854775808, discount = 1` against the
-Dart code. With it, the law is proven. `examples/cart/proofs/` holds the model and proof, and CI's
-`proofs` job runs `deputy verify --proofs` on the cart.
+Dart code. With it, the law is proven. `examples/cart/proofs/` holds the model
+(`Models/Discount.lean`), the proof (`Proofs/ApplydiscountADiscountNeverRaisesTheAmountToPay.lean`),
+the generated and fixed files, and `deputy.lock`; `.lake/` is ignored. CI's `proofs` job runs
+`deputy verify test/laws --proofs` on the cart (§5).
 
 ## 8. sheriff's own tests
 
@@ -1571,7 +1594,7 @@ others, and a `custom` agent that edits `lib/` exits 3 (`guard.outside_test`) an
 manual run with `--agent claude` is recorded in `docs/trials/` before the release.
 
 The agent trial's copy (§10.4) is a fresh git repository with one commit, holding only `lib/`,
-`pubspec.yaml` and `analysis_options.yaml`: no `test/`, `properties/` or `.dart_tool/`, and none of
+`pubspec.yaml` and `analysis_options.yaml`: no `test/`, `properties/`, `proofs/` or `.dart_tool/`, and none of
 this repository's history, whose commit messages name the bugs. Its `pubspec.yaml` drops
 `resolution: workspace` and the path dev-dependency on sheriff. Nothing from `properties/` may go
 into sheriff's `lib/`, `example/` or skills, which the trial agent can read.

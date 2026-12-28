@@ -845,6 +845,11 @@ awaiting sign-off.
 | D47 | A stateful postcondition gets the SUT: `(model, sut, args, result)`, after `run` and `update`, before the invariants. The connect migration's forms report through the SUT's state (a cubit's emitted states), not a return value, so without it the check had to move into an invariant, which runs after every action. It is a breaking change from 0.2: a postcondition adds `sut` as its second parameter. sheriff doesn't snapshot the SUT before the step: a check that needs the old state has `run` return it with the result, typed since D49. | agreed | spec §2.5 |
 | D48 | A stateful property can pass without its checks ever running: in the connect migration, every one of 217 submit steps was refused, so nothing that follows an accepted submit was tested, and the verdict read as usual. `t.cover` can't catch it, because it counts cases, not steps, and `run` and postconditions get no `t`. So an action names how each step came out, with `outcome:`, and asks for a share of its steps for each, with `cover:`; a run that falls short fails a health check that says how many steps it needs. A run counts every action's steps (ran, enabled, disabled, by outcome) in `statistics.actions` and the verbose report. An action in `actions` whose precondition was never true fails a health check; one that was enabled but never ran, or that ran 10 steps or more with one outcome, is a warning in `statistics.warnings`, since some actions really have one outcome. Warnings print only in verbose runs (a passing property prints nothing), and deputy passes them on. The verdict wording stays fixed (§8.9): reach goes next to it, not into it. Not a way to reach `t` from `run` (a `TestCase.current` was tried and dropped): that would give two ways to count, and count cases. | agreed | spec §2.5, §3.4, §4.2 |
 | D49 | `action` has a fourth type parameter, `R`, the type `run` returns, inferred from `run` the way `A` is from `args`, so a postcondition's and an outcome's `result` are typed and need no cast (an `async` `run` gives its value's type). It answers the question D47 left: to check the state before a step, `run` returns a record such as `(before: before, after: sut.state)`. sheriff takes no snapshot itself. Breaking only for calls that write `action<M, S, A>(…)`. | agreed | spec §2.5 |
+| D50 | Proofs live in `proofs/` at the root of each package, a Lean 4 project with no Mathlib and the toolchain deputy pins (`leanprover/lean4:v4.37.0`), next to the package's own `proofs/deputy.lock`. Commit it all but `.lake/`. One project per package keeps each package's proofs with the code they're about, so a package can be copied or published with them. | agreed | spec §7.2 |
+| D51 | The law subset is laws over `int`, `bool` and the package's enums, with `assume` lines, `final` locals and one `return`, over integer, comparison and boolean operators, `?:` and calls to top-level `lib/` functions of those types. `int` is `Int64` with the VM's wraparound; `%` and `~/` keep Dart's meaning through `Sheriff.dartMod` and `dartDiv`, and a law that can divide by zero needs an `assume` against it. Anything else is a diagnostic with its line and column, and the law stays tested or exhaustive. | agreed | spec §7.1, §7.3 |
+| D52 | A law's Lean statement takes its model functions as parameters (`Statement.<id> (f : Int64 → Int64) : Prop`), defined from executable `Assume.<id>` and `Check.<id>`. `Theorems.<id>` applies it to the agent's models. So the statement file depends on no agent code, and the translation check runs the very definitions the theorem is about. | agreed | spec §7.3, §7.6 |
+| D53 | The gate builds only what `Generated.Theorems` imports, from an empty build directory, so one law's broken proof doesn't block the others: deputy runs the gate again without the laws whose own files failed. It checks each theorem's type by expression equality in a Lean program that imports the build, rejects any `opaque`, `axiom`, `partial`, `unsafe` or `extern` declaration the models reach, and names a missing model or proof file before it builds. `bv_decide` stays banned until §11 settles it. | agreed | spec §7.4 |
+| D54 | `deputy verify --proofs` reports each locked law as `proven`, `stale`, `gate-failed` or `mismatch`, and doesn't change verify's exit code: the law's own test decides that. CI checks the statuses in the JSON. A model function's changed Dart code runs the refinement again with no agent and updates the lock when it passes; a changed law or statement makes the entry stale until `deputy prove` runs again. | agreed | spec §7.8 |
 
 ## 11. Open questions
 
@@ -852,8 +857,6 @@ awaiting sign-off.
 
 - **Expected exceptions in laws:** how does a law say "these inputs throw `ArgumentError`"? Options
   include a `throws(...)` condition, or a separate `lawThrows`.
-- **Law subset for v1:** exactly which expressions §8.1 allows at first, e.g. whether local
-  functions or loops over collections are in.
 
 **Engine**
 
@@ -867,7 +870,6 @@ awaiting sign-off.
 - **`bv_decide`:** should the gate accept the axiom `bv_decide` adds, for laws that are only
   arithmetic? It would make them fully automatic, at the cost of trusting Lean's compiler as well as its kernel.
   If yes, the report should say so.
-- **Where proofs live:** `proofs/` at the repository root, or one per package?
 
 **Project**
 

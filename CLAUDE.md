@@ -29,8 +29,8 @@ A pub workspace (root `pubspec.yaml`, Dart SDK `^3.11.0`, the Dart in Flutter 3.
 | Directory | Package | Today |
 |---|---|---|
 | `sheriff/` | `sheriff`: the engine | The 0.3 engine: generators (also by type), `property`, `forAll1`–`forAll4`, `law1`–`law4`, `checkProperty`, `stateful` (with swarm testing and fixed steps), exhaustive mode, explicit examples, `target`, `deadline`, the failure database, shrinking, reproduce strings, JSON records, `assume`/`note`/`collect`/`classify`/`cover` and health checks. The README maps every kiri_check and glados call to sheriff. The two agent skills in `skills/` (A18). One example per pattern in `example/`, copied into the skill, and the record's JSON Schema in `doc/schema/` (A17). Exports only what works (D33). SDK floor `^3.5.0` (D30). |
-| `deputy/` | `deputy`: the agent-driven CLI | Every v0.1 command works: `init` (with `--skills`), `doctor`, `scan`, `brief`, `generate`, `verify` and `approve`, each with `--json` and coded errors. `prove` is stretch. |
-| `examples/cart/` | `cart`: small package with planted bugs (spec §9) | Four files with planted bugs. The prepared properties in `properties/` fail on purpose, so they stay out of `test/`; `test/` checks their counterexamples. `properties/README.md` is a spoiler. |
+| `deputy/` | `deputy`: the agent-driven CLI | Every v0.1 command works: `init` (with `--skills`), `doctor`, `scan`, `brief`, `generate`, `verify` and `approve`, each with `--json` and coded errors. Since X1, `prove` proves laws with Lean 4 in a package's `proofs/`, and `verify --proofs` checks them (spec §7). |
+| `examples/cart/` | `cart`: small package with planted bugs (spec §9) | Four files with planted bugs. The prepared properties in `properties/` fail on purpose, so they stay out of `test/`; `test/` checks their counterexamples. `properties/README.md` is a spoiler. `test/laws/` has the discount law, proven in `proofs/` (spec §7.10). |
 | (not created yet) | `sheriff_flutter`: widget properties | |
 
 The `property_testing` name is taken on pub.dev (D14), so the packages were renamed. Nothing is
@@ -45,7 +45,8 @@ dart pub get                                       # resolves the whole workspac
 dart format .                                      # format
 dart analyze --fatal-infos                         # all packages, as CI runs it
 (cd sheriff && dart test)                          # tests run per package, not from the root
-(cd deputy && dart test)
+(cd deputy && dart test)                           # tests tagged lean skip without lake on PATH
+(cd deputy && dart test -t lean)                   # only the Lean ones (needs elan: brew install elan-init)
 (cd examples/cart && dart test)
 (cd examples/cart && dart test properties)         # the planted bugs: fails on purpose
 (cd sheriff && dart test -p chrome)                       # web (JS)
@@ -59,7 +60,7 @@ dart pub global activate skills_lint 0.5.2         # once; the skills job's lint
 sheriff/tool/flutter_compat.sh                     # sheriff in a throwaway Flutter app (needs flutter)
 ```
 
-CI (`.github/workflows/ci.yaml`, spec §5) runs these as the jobs `check`, `rules`, `skills`, `vm` and `web`,
+CI (`.github/workflows/ci.yaml`, spec §5) runs these as the jobs `check`, `rules`, `skills`, `vm`, `proofs` and `web`,
 plus `min-sdk`, which tests a standalone copy of sheriff on Dart 3.5.0, and `flutter-compat`, which
 runs `sheriff/tool/flutter_compat.sh` on Flutter 3.41.9. The `web` job isn't
 required for v0.1 (D34): it runs, but a failure there doesn't block a merge.

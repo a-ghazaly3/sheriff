@@ -70,5 +70,6 @@
     "cleared": [],
     "changed": []
   },
+  "proofs": null,
   "next": "deputy verify --agent custom --rounds 1"
 }

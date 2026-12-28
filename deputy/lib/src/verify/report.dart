@@ -3,6 +3,8 @@ import 'dart:convert';
 import '../deputy_files.dart';
 import '../errors.dart';
 import '../guard.dart';
+import '../prove/proofs_check.dart';
+import '../prove/refinement.dart' show Mismatch;
 import 'lock.dart';
 import 'outcome.dart';
 import 'test_events.dart';
@@ -142,6 +144,7 @@ class VerifyReport {
         for (final d in outcome?.diagnostics ?? const []) d.toJson(),
       ],
       'lock': _lock.toJson(),
+      'proofs': outcome?.proofs?.toJson(),
       'guard': [
         for (final r in agentRounds)
           if (r.report case final report?)
@@ -286,6 +289,8 @@ class VerifyReport {
       out.writeln();
     }
 
+    if (outcome?.proofs case final proofs?) _proofs(out, proofs);
+
     final violations = _violations;
     out.writeln('## Guard\n');
     if (agentRounds.every((r) => r.report == null)) {
@@ -351,6 +356,36 @@ class VerifyReport {
         '.\n',
       );
     }
+  }
+
+  /// The `--proofs` section of `report.md` (spec §7.8).
+  void _proofs(StringBuffer out, ProofsCheck proofs) {
+    out.writeln('## Proofs\n');
+    if (proofs.laws.isEmpty) {
+      out.writeln('proofs/deputy.lock lists no proven law.\n');
+      return;
+    }
+    if (proofs.lean case final lean?) out.writeln('Checked with $lean.\n');
+    for (final law in proofs.laws) {
+      final reason = law.reason == null ? '' : ' ${law.reason}';
+      final refined = law.refined
+          ? ' The refinement ran again: a model function\'s Dart code changed.'
+          : '';
+      out.writeln(
+        '- ${law.entry.name} (${law.entry.file}): '
+        '${law.wording ?? '${law.status.json}.$reason'}$refined',
+      );
+      for (final g in law.gateProblems) {
+        out.writeln('  - Gate: $g');
+      }
+      for (final m in law.refinement?.mismatches ?? const <Mismatch>[]) {
+        out.writeln('  - Mismatch: ${m.message.split('\n').first}');
+      }
+      for (final problem in law.refinement?.problems ?? const <String>[]) {
+        out.writeln('  - Refinement: ${problem.split('\n').first}');
+      }
+    }
+    out.writeln();
   }
 
   /// The triage of [t]'s lock entry, if any.

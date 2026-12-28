@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'law.dart';
+import 'names.dart';
 import 'lean.dart';
 import 'project.dart';
 
@@ -157,7 +158,11 @@ class Gate {
     required List<Law> laws,
     Set<String> ignored = const {},
   }) async {
-    final problems = [...checkFiles(expected), ...checkBanned(ignored)];
+    final problems = [
+      ...checkFiles(expected),
+      ...checkBanned(ignored),
+      ...checkWritten(laws),
+    ];
     if (problems.isNotEmpty) return GateResult(problems);
 
     final buildDirectory = Directory(project.buildDirectory);
@@ -228,6 +233,43 @@ class Gate {
           file: path,
         ),
       );
+    }
+    return problems;
+  }
+
+  /// Part of the `files` check: the model and proof modules [laws] import
+  /// are there. Without it, lake reports only that a file is missing, not
+  /// which.
+  List<GateProblem> checkWritten(List<Law> laws) {
+    final problems = <GateProblem>[];
+    final seen = <String>{};
+    for (final law in laws) {
+      for (final model in law.models) {
+        final path = moduleFileOf(model.module);
+        if (seen.add(path) && !File(p.join(project.root, path)).existsSync()) {
+          problems.add(
+            GateProblem(
+              GateCheck.files,
+              'is missing: write the Lean model of `${model.name}` here, as '
+              '`def ${leanIdent(model.name)} : ${model.leanType}` in '
+              '`namespace ${model.module}`.',
+              file: path,
+            ),
+          );
+        }
+      }
+      final path = moduleFileOf(law.proofModule);
+      if (!File(p.join(project.root, path)).existsSync()) {
+        problems.add(
+          GateProblem(
+            GateCheck.files,
+            'is missing: write `theorem ${law.proofTheorem}` here, with the '
+            'type `${law.statement}` applied to the models (see '
+            'Generated/Theorems.lean).',
+            file: path,
+          ),
+        );
+      }
     }
     return problems;
   }

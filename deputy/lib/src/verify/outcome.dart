@@ -1,6 +1,7 @@
 import '../agents/agent.dart';
 import '../errors.dart';
 import '../guard.dart';
+import '../prove/proofs_check.dart';
 import 'diagnostics.dart';
 import 'lock.dart';
 import 'test_events.dart';
@@ -89,13 +90,15 @@ class VerifyOutcome {
     this.roundLimit = 0,
     this.agentRounds = const [],
     this.lock = const LockSummary(),
+    this.proofs,
   });
 
-  /// [this] with [tests], [status] or [lock] replaced.
+  /// [this] with [tests], [status], [lock] or [proofs] replaced.
   VerifyOutcome copyWith({
     List<TestOutcome>? tests,
     VerifyStatus? status,
     LockSummary? lock,
+    ProofsCheck? proofs,
   }) => VerifyOutcome(
     files: files,
     status: status ?? this.status,
@@ -107,6 +110,7 @@ class VerifyOutcome {
     roundLimit: roundLimit,
     agentRounds: agentRounds,
     lock: lock ?? this.lock,
+    proofs: proofs ?? this.proofs,
   );
 
   /// The test files, relative to the package root.
@@ -142,6 +146,10 @@ class VerifyOutcome {
 
   /// What verify did with `deputy.lock` (spec §10.2).
   final LockSummary lock;
+
+  /// What `--proofs` found in `proofs/deputy.lock` (spec §7.8), or null
+  /// without it. It doesn't change [exitCode]: each law's own test decides.
+  final ProofsCheck? proofs;
 
   int get exitCode => status.exitCode;
 

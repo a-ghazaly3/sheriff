@@ -18,6 +18,7 @@
     "agentRounds",
     "costUsd",
     "lock",
+    "proofs",
     "next"
   ],
   "additionalProperties": false,
@@ -51,6 +52,10 @@
     "agentRounds": { "$ref": "#/$defs/agentRounds" },
     "costUsd": { "$ref": "#/$defs/costUsd" },
     "lock": { "$ref": "#/$defs/lock" },
+    "proofs": {
+      "description": "What `--proofs` found in proofs/deputy.lock (spec §7.8), or null without it. It doesn't change the exit code or `status`.",
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/proofs" }]
+    },
     "next": {
       "description": "The command that runs the verification again, once the errors or the code are fixed, or null when every test passed.",
       "type": ["string", "null"],
@@ -59,6 +64,58 @@
   },
   "allOf": [{ "$ref": "#/$defs/consistent" }],
   "$defs": {
+    "proofs": {
+      "type": "object",
+      "required": ["lean", "laws"],
+      "additionalProperties": false,
+      "properties": {
+        "lean": {
+          "description": "`lake --version`'s first line, or null when no law needed Lean (none, or all stale).",
+          "type": ["string", "null"]
+        },
+        "laws": {
+          "description": "One entry per law in proofs/deputy.lock, by id.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "file", "theorem", "status", "reason", "refined", "gate", "mismatches", "refinementProblems", "wording"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "file": { "type": "string" },
+              "theorem": { "type": "string" },
+              "status": {
+                "description": "proven: the gate passed (and the refinement, when it ran again). stale: the law or its statement changed, so it is tested or exhaustive until proven again. gate-failed: the gate doesn't pass for it now. mismatch: a model function's Dart code changed and the model no longer matches it.",
+                "enum": ["proven", "stale", "gate-failed", "mismatch"]
+              },
+              "reason": { "description": "Why it isn't proven now, or null.", "type": ["string", "null"] },
+              "refined": { "description": "Whether the refinement ran again, because a model function's Dart code changed.", "type": "boolean" },
+              "gate": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["check", "file", "line", "message"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "check": { "enum": ["files", "banned", "build", "kernel", "theorems"] },
+                    "file": { "type": ["string", "null"] },
+                    "line": { "type": ["integer", "null"] },
+                    "message": { "type": "string" }
+                  }
+                }
+              },
+              "mismatches": { "description": "As in deputy.prove/1.", "type": "array", "items": { "type": "object" } },
+              "refinementProblems": { "type": "array", "items": { "type": "string" } },
+              "wording": { "description": "The fixed proven wording (spec §4.3) when proven, else null.", "type": ["string", "null"] }
+            },
+            "if": { "properties": { "status": { "const": "proven" } } },
+            "then": { "properties": { "wording": { "type": "string" } } },
+            "else": { "properties": { "wording": { "type": "null" } } }
+          }
+        }
+      }
+    },
     "fileChange": {
       "type": "object",
       "required": ["path", "change"],

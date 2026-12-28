@@ -140,7 +140,7 @@ void main() {
       expect(entry.statementHash, 's');
       expect(entry.toolchain, 'leanprover/lean4:v4.37.0');
       expect(entry.models.single.matches(applyDiscount), isTrue);
-      expect(entry.evidence['random'], {'cases': 2000});
+      expect(entry.evidence.randomCases, 2000);
     });
 
     test('is empty without a file, and lock.invalid when it isn\'t one', () {

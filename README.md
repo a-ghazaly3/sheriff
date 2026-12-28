@@ -28,9 +28,10 @@ failing property is the spec, not something to edit until it passes.
 Each property earns a **verdict** that says exactly what was checked:
 
 - **tested**: held on N random cases, with the seed and a 95% confidence bound on how often an
-  input breaks it. This is what v0.1 gives.
-- **exhaustive**: held on every input within stated bounds. Planned.
-- **proven**: a law proved in Lean, linked back to the Dart code. Planned.
+  input breaks it.
+- **exhaustive**: held on every input within stated bounds, with `exhaustive:` (since 0.2).
+- **proven**: a law proved in Lean for every input, linked back to the Dart code by checking the
+  Lean model against it, with `deputy prove` (after 0.3; needs Lean).
 
 ## Quick start: sheriff
 

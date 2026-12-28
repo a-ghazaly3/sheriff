@@ -48,7 +48,7 @@ String proveBrief({
     ..writeln(
       'Round $round of $rounds. Work in `proofs/`, a Lean 4 project '
       'pinned to `$leanToolchain`, with no Mathlib. Build it with '
-      '`lake -d proofs build Generated.Theorems`.',
+      '`$agentLake build Generated.Theorems` from the package root.',
     )
     ..writeln()
     ..writeln('## What you may change')

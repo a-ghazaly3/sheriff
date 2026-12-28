@@ -81,8 +81,8 @@ class ProveCommand extends DeputyCommand {
             package: package,
             processes: host.processes,
             claudeTools: const [
-              'Bash(lake -d proofs build:*)',
-              'Bash(lake -d proofs env lean:*)',
+              'Bash($agentLake build:*)',
+              'Bash($agentLake env lean:*)',
             ],
           );
     final runsAgent = agent != null && agent is! PrintAdapter;
