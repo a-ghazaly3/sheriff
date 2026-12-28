@@ -161,6 +161,39 @@ def allowedAxioms : Array Name := #[``propext, ``Classical.choice, ``Quot.sound]
 def moduleOf (env : Environment) (n : Name) : Option Name :=
   (env.getModuleIdxFor? n).bind fun i => env.header.moduleNames[i.toNat]?
 
+/-- Whether `n` was declared in an agent's file: under `Models` or `Proofs`. -/
+def isAgents (env : Environment) (n : Name) : Bool :=
+  match moduleOf env n with
+  | some m => (`Models).isPrefixOf m || (`Proofs).isPrefixOf m
+  | none => false
+
+/-- What is wrong with the model `m` and the agent's constants it uses: the
+compiled code the server runs must be the code that was proven, so none may
+be unsafe, opaque, an axiom, `implemented_by` or `extern`. -/
+def modelProblems (env : Environment) (m : Name) : Array String := Id.run do
+  let mut problems : Array String := #[]
+  let mut seen : NameSet := {}
+  let mut todo : Array Name := #[m]
+  while h : todo.size > 0 do
+    let n := todo[todo.size - 1]
+    todo := todo.pop
+    if seen.contains n then continue
+    seen := seen.insert n
+    let some info := env.find? n | continue
+    let used := s!"{n}{if n == m then "" else s!", which the model {m} uses,"}"
+    match info with
+    | .defnInfo d =>
+      unless d.safety == .safe do problems := problems.push s!"{used} is not safe"
+    | .thmInfo _ | .inductInfo _ | .ctorInfo _ | .recInfo _ => pure ()
+    | _ => problems := problems.push s!"{used} is an axiom, an opaque or a quotient constant"
+    if (Compiler.implementedByAttr.getParam? env n).isSome then
+      problems := problems.push s!"{used} uses implemented_by"
+    if isExtern env n then
+      problems := problems.push s!"{used} is extern"
+    for c in info.getUsedConstantsAsSet do
+      if isAgents env c && !seen.contains c then todo := todo.push c
+  return problems
+
 def check (env : Environment) (e : Expected) : IO Json := do
   let mut problems : Array String := #[]
   match env.find? e.thm with
@@ -178,11 +211,7 @@ def check (env : Environment) (e : Expected) : IO Json := do
   | _ => problems := problems.push s!"{e.statement} is not a definition"
   for m in e.models do
     match env.find? m with
-    | some (.defnInfo d) =>
-      unless d.safety == .safe do
-        problems := problems.push s!"the model {m} is not a safe definition"
-      if (Compiler.implementedByAttr.getParam? env m).isSome then
-        problems := problems.push s!"the model {m} uses implemented_by"
+    | some (.defnInfo _) => problems := problems ++ modelProblems env m
     | some _ => problems := problems.push s!"the model {m} is not a definition"
     | none => problems := problems.push s!"the model {m} does not exist"
   let mut axioms : Array Name := #[]

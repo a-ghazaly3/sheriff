@@ -1355,30 +1355,37 @@ agent never writes a statement.
 `prove/gate.dart`. A proof counts only when every check passes. Each failed check is a
 `GateProblem` with the check's id, the file and line when there is one, and a message.
 
-1. **`files`.** The fixed and generated files are byte-identical to fresh output. Every other
-   `.lean` file under `proofs/` (outside `.lake/`) is under `Models/` or `Proofs/`.
+1. **`files`.** The fixed and generated files (`Server.lean` included) are byte-identical to fresh
+   output. Every other file under `proofs/` (outside `.lake/`) is under `Models/` or `Proofs/`, or
+   is `lake-manifest.json` or `deputy.lock`. An extra `lakefile.lean` would change the build.
 2. **`banned`.** With comments (`--` and nested `/- -/`) stripped, no agent file contains, as a
    word: `sorry`, `admit`, `axiom`, `unsafe`, `implemented_by`, `extern`, `native_decide`,
    `bv_decide`, `run_cmd`, `run_tac`, `run_meta`, `run_elab`, `elab`, `elab_rules`, `macro`,
    `macro_rules`, `syntax`, `declare_syntax_cat`, `notation`, `infix`, `infixl`, `infixr`,
-   `prefix`, `postfix`, `initialize`, `builtin_initialize`, `instance`, `opaque`; and no
-   `set_option debug.`, `set_option trace.`, `import Lean` (or a submodule of it) or
-   `import Lake`. `instance` is banned because the server elaborates with the models in scope;
-   `deriving` on a type is allowed.
-3. **`build`.** `proofs/.lake/build` is deleted, then `lake build` succeeds. A stale build can
-   keep deleted modules visible to the checker.
-4. **`kernel`.** `lake env leanchecker Sheriff Generated Models Proofs` exits 0. It replays every
-   declaration through the kernel, which catches a theorem added with `debug.skipKernelTC`
-   (spike, 2026-12-17).
+   `prefix`, `postfix`, `initialize`, `builtin_initialize`, `instance`, `opaque` or `#eval`; no
+   `set_option debug.` or `set_option trace.`; and no import of a module under `Lean`, `Lake`
+   or `Gate`. Words split at dots, so `Foo.sorry` counts; strings are searched too, and a
+   `"--"` in a string doesn't start a comment. `instance` is banned because the server
+   elaborates with the models in scope; `deriving` on a type is allowed. `#eval` is banned
+   because, with any module that imports `Lean` in scope, it runs metaprograms.
+3. **`build`.** Only when 1 and 2 pass, since building runs the agent's code: `proofs/.lake/build`
+   is deleted, then `lake build` succeeds. A stale build can keep deleted modules visible to the
+   checker. Each `error:` line becomes a problem with its file and line.
+4. **`kernel`.** `lake env leanchecker Sheriff Generated Models Proofs` (the prefixes that have
+   modules) exits 0. It replays every declaration through the kernel, which catches a theorem
+   added with `debug.skipKernelTC` (spike, 2026-12-17) even past the word list.
 5. **`theorems`.** `lake env lean --run Gate/Check.lean` reads one JSON line per law
    (`{"theorem": "Theorems.<id>", "statement": "Statement.<id>", "models": [...]}`), imports
    `Generated.Theorems` at run time (its own source imports only `Lean`, so no agent syntax
-   reaches it), and writes one line per law. It checks that the theorem exists and is a
-   `theorem`, that its type is exactly `Statement.<id>` applied to the model constants, that the
-   statement comes from module `Generated.Statements`, that each model is a safe definition with
-   no `implemented_by`, and that `Lean.collectAxioms` lists only `propext`, `Classical.choice`
-   and `Quot.sound`. This rejects `native_decide` and `bv_decide`, which add an axiom trusting
-   compiled code.
+   reaches it), and writes one line per law with its axioms and problems. It checks that the
+   theorem exists and is a `theorem`; that its type is exactly `Statement.<id>` applied to the
+   model constants; that the statement is a definition from module `Generated.Statements`; that
+   each model, and every constant from `Models.*` or `Proofs.*` it uses, is a safe definition, a
+   theorem or an inductive type, never an axiom, an `opaque` (which is what a `partial def`
+   becomes), `implemented_by` or `extern`, so the server runs the code that was proven; and that
+   `Lean.collectAxioms` lists only `propext`, `Classical.choice` and `Quot.sound`. This rejects
+   `native_decide` and `bv_decide`, which add an axiom trusting compiled code, and a direct
+   `sorryAx`.
 
 ### 7.5 Model server (C5)
 
@@ -1391,22 +1398,34 @@ whole run. `lake build server` builds it to `proofs/.lake/build/bin/server`.
 
 ### 7.6 Refinement and translation check (C5)
 
-`prove/refinement.dart` writes `.dart_tool/deputy/prove/refinement_test.dart` and runs it with
-`dart test` (or `flutter test`), `SHERIFF_REPORT=json`, reading the `SHERIFF/1` records as
-`verify` does. The file starts the server in `setUpAll`, and declares:
+`prove/refinement.dart` writes its files to `.dart_tool/deputy/prove/` (git-ignored, not
+analyzed, and `dart test` runs files there): `model_server.dart`, the JSON-lines client and the
+outcome encoding; `refinement_test.dart`; and one `translation_<n>_test.dart` per law test file,
+so laws from different files never share imports. It runs them with `dart test` (or `flutter
+test`), `SHERIFF_REPORT=json` and `SHERIFF_MODEL_SERVER` set to the server, reading the
+`SHERIFF/1` records as `verify` does. Each file starts the server in `setUpAll`. The scaffolding's
+import prefixes and locals start with `$`, so they can't clash with the law file's imports. The
+files declare:
 
 - **Refinement**, per model function: a `forAll` with the full-range generator of each parameter
-  type (`integers()`, `booleans()`, `enums(E.values)`), comparing the Dart function's outcome with
-  the model's. An outcome is the encoded value, or `throws <type>`. The Dart library is imported
-  with a prefix, so the law file's imports don't matter here.
-- **Translation check**, per law: a `forAll` with the law's own generators (their source, with the
-  test file's imports, rewritten to the new location), or the full-range generator for a source
-  that isn't portable. Dart's `assume` outcome, the `assume` conditions joined with `&&` from
+  type (`integers(min: -9223372036854775808, max: 9223372036854775807)`, which the exhaust
+  phase walks at its representative values where an unbounded `integers()` can't be exhausted;
+  `booleans()`; `enums(E.values)`), comparing the Dart function's outcome with the model's. An
+  outcome is the encoded value, or `throws <type>`. The Dart library is imported with a prefix,
+  so the law file's imports don't matter here.
+- **Translation check**, per law: a `forAll` whose random phase uses the law's own generators
+  (their source, with the test file's imports, rewritten to the new location), or the
+  full-range generator for a source that isn't portable; its exhaust phase always uses the
+  full-range generators. Dart's `assume` outcome, the `assume` conditions joined with `&&` from
   their source, must equal `Assume.<id>`; when it's `true`, the outcome of the locals and the
   returned condition, from their source, must equal `Check.<id>`.
-- Each runs twice: in exhaust mode with `Exhaustive(budget: 10000)` (§3.6; full-range integers
-  run at their representative values), then on `1000` random cases. A mismatch shrinks like any
-  failure, and its reproduce string replays it.
+- Each runs twice, named `refinement (exhaustive): Models.Discount.applyDiscount`, `translation
+  (random): <id>` and so on: in exhaust mode with `Exhaustive(budget: 10000)` (§3.6), then on
+  `1000` random cases. A mismatch shrinks like any failure, and its reproduce string replays it.
+- **Replay** of a proposed counterexample (§7.7) runs the law's `assume` conditions and body,
+  from their source, on the given values only, with no server, and reports `confirmed` (the
+  input passes the assumptions and the law returns `false` or throws), `not-confirmed` or
+  `invalid` (a value that isn't one of the parameter's type).
 
 The evidence for a law is the sum over its translation check and the refinement of its model
 functions: cases run exhaustively and at random, the seeds, and whether every exhaust walk

@@ -13,10 +13,6 @@ sealed class LawType {
 
   /// The Lean type it becomes (spec §7.2).
   String get lean;
-
-  /// How the generated refinement test draws every value of it (spec §7.6),
-  /// with [prefix] as the import prefix of the enum's library.
-  String fullRangeGenerator(String prefix);
 }
 
 /// Dart's `int`, as Lean's `Int64`: 64-bit, wrapping like the VM.
@@ -25,9 +21,6 @@ final class IntType extends LawType {
 
   @override
   String get lean => 'Int64';
-
-  @override
-  String fullRangeGenerator(String prefix) => 'integers()';
 
   @override
   bool operator ==(Object other) => other is IntType;
@@ -45,9 +38,6 @@ final class BoolType extends LawType {
 
   @override
   String get lean => 'Bool';
-
-  @override
-  String fullRangeGenerator(String prefix) => 'booleans()';
 
   @override
   bool operator ==(Object other) => other is BoolType;
@@ -79,9 +69,6 @@ final class EnumType extends LawType {
 
   /// The Lean constant for [value], e.g. `Types.Promo.half`.
   String leanValue(String value) => '$lean.${leanIdent(value)}';
-
-  @override
-  String fullRangeGenerator(String prefix) => 'enums($prefix.$name.values)';
 
   @override
   bool operator ==(Object other) =>
