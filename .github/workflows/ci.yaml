@@ -86,6 +86,43 @@ jobs:
         working-directory: examples/cart
         run: dart test
 
+  # deputy prove and verify --proofs (spec §7). The vm job skips the tests
+  # tagged lean, since it has no Lean; this job installs it and runs them, then
+  # checks that the cart's committed proof still holds (spec §7.10).
+  proofs:
+    name: proofs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dart-lang/setup-dart@v1.8.2
+        with:
+          sdk: ${{ env.DART_VERSION }}
+      # The toolchain is the one in proofs/lean-toolchain, pinned by deputy.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: elan-4.5.0-${{ hashFiles('examples/cart/proofs/lean-toolchain') }}
+      - name: Install elan and the pinned Lean toolchain
+        run: |
+          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+            curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh \
+              | sh -s -- -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat examples/cart/proofs/lean-toolchain)"
+      - run: dart pub get
+      - name: deputy's Lean tests
+        working-directory: deputy
+        run: dart test -t lean
+      - name: The cart's proof holds
+        working-directory: examples/cart
+        # verify --proofs keeps its exit code for the tests, so check the
+        # proofs' status in its JSON.
+        run: |
+          dart run deputy:deputy verify test/laws --proofs --json > "$RUNNER_TEMP/verify.json"
+          jq '.proofs' "$RUNNER_TEMP/verify.json"
+          jq -e '.proofs.laws | length > 0 and all(.status == "proven")' "$RUNNER_TEMP/verify.json"
+
   web:
     name: web
     runs-on: ubuntu-latest

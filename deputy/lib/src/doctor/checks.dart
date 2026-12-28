@@ -548,14 +548,19 @@ class Doctor {
   }
 
   /// The Lean toolchain (`lake --version`), only when the package has
-  /// `proofs/`. Only `deputy prove` needs it, so it never blocks.
+  /// `proofs/`. Only `deputy prove` and `verify --proofs` need it, so it
+  /// never blocks.
+  ///
+  /// It runs in `proofs/`, where elan picks the toolchain from
+  /// `lean-toolchain`, as `prove` does.
   Future<DoctorCheck> lean() async {
-    if (!Directory(p.join(package.root, 'proofs')).existsSync()) {
+    final proofs = p.join(package.root, 'proofs');
+    if (!Directory(proofs).existsSync()) {
       return const DoctorCheck(
         'lean',
         CheckStatus.skipped,
         'Not needed: the package has no proofs/ directory. Only `deputy '
-            'prove` uses Lean.',
+            'prove` and `deputy verify --proofs` use Lean.',
       );
     }
     return _tool(
@@ -563,11 +568,13 @@ class Doctor {
       ['lake', '--version'],
       severity: CheckStatus.warn,
       describe: _firstLine,
+      workingDirectory: proofs,
       installHint:
           'Install Lean with elan, which reads the toolchain from '
-          'proofs/lean-toolchain: `curl https://raw.githubusercontent.com/'
-          'leanprover/elan/master/elan-init.sh -sSf | sh`. Only `deputy '
-          'prove` needs it.',
+          'proofs/lean-toolchain: `brew install elan-init`, or `curl '
+          'https://raw.githubusercontent.com/leanprover/elan/master/'
+          'elan-init.sh -sSf | sh`. Only `deputy prove` and `deputy verify '
+          '--proofs` need it.',
     );
   }
 
@@ -581,6 +588,7 @@ class Doctor {
     required String installHint,
     ErrorCode notFound = ErrorCode.toolNotFound,
     ErrorCode failed = ErrorCode.toolFailed,
+    String? workingDirectory,
   }) async {
     final shown = '`${command.join(' ')}`';
     final ProcessOutput output;
@@ -588,7 +596,7 @@ class Doctor {
       output = await processes.run(
         command.first,
         command.sublist(1),
-        workingDirectory: package.root,
+        workingDirectory: workingDirectory ?? package.root,
         timeout: timeout,
       );
     } on ProcessException catch (e) {

@@ -600,7 +600,8 @@ void unignoreLock(String root) {
 
 /// Opens the package's git work tree and checks the precondition of
 /// commands that run an agent (spec §6.1): no uncommitted changes outside
-/// `test/`, so the guard can restore any file an agent changes.
+/// [dirtyAllowed] (`test/`, and `proofs/` for `deputy prove`), so the guard
+/// can restore any file an agent changes.
 ///
 /// [rerun] is the command to run once the work tree is clean, e.g.
 /// `deputy generate lib/cart.dart`.
@@ -608,6 +609,7 @@ Future<GitWorkTree> requireCleanWorkTree(
   ProcessRunner processes,
   String root, {
   required String rerun,
+  List<String> dirtyAllowed = const ['test'],
 }) async {
   final git = await GitWorkTree.open(processes, root);
   if (git.head == null) {
@@ -621,7 +623,9 @@ Future<GitWorkTree> requireCleanWorkTree(
     );
   }
   bool covered(String path) =>
-      !isWithin('test', path) && !isOutsideGuard(path) && path != lockFile;
+      !dirtyAllowed.any((d) => isWithin(d, path)) &&
+      !isOutsideGuard(path) &&
+      path != lockFile;
   String list(List<String> paths) {
     const shown = 10;
     return [
@@ -654,7 +658,8 @@ Future<GitWorkTree> requireCleanWorkTree(
   if (dirty.isNotEmpty) {
     throw DeputyException(
       ErrorCode.gitUncommittedChanges,
-      'The package has uncommitted changes outside test/: ${list(dirty)}. '
+      'The package has uncommitted changes outside '
+      '${dirtyAllowed.map((d) => '$d/').join(' and ')}: ${list(dirty)}. '
       'deputy restores files from git when an agent changes them, so the '
       'work tree must match a commit first.',
       hint:

@@ -1,3 +1,28 @@
+## Unreleased
+
+Lean proofs (X1 in `docs/PLAN-0.2.md`, stream C, spec §7).
+
+- **`deputy prove <test file>...`** proves the laws (`law1`–`law4`) in the
+  files with Lean 4. deputy translates each law into a Lean statement; the
+  agent (`--agent`) writes the models and proofs under `proofs/`; a gate
+  checks them (generated files unchanged, banned words, a clean build,
+  `leanchecker`, the exact theorem type and its axioms); and sheriff checks
+  each model and the translation against the Dart code. A proven law gets
+  the fixed proven wording and an entry in `proofs/deputy.lock`.
+- The agent can propose a counterexample, which sheriff replays against the
+  Dart law, or an `assume` line, which only a person adds.
+- **`deputy verify --proofs`** checks the laws in `proofs/deputy.lock`:
+  stale when the law or its statement changed, the gate again otherwise, and
+  the refinement again when a model function's Dart code changed. It doesn't
+  change the exit code. `deputy.verify/1` and the report get `proofs`.
+- `deputy doctor` runs its `lean` check in `proofs/`, where elan finds the
+  toolchain.
+- New error codes: `lean.not_found` (exit 4), `prove.no_laws` (64) and
+  `guard.outside_proofs` (3). `prove` no longer raises
+  `command.not_implemented`.
+- `examples/cart` has a proven law, `test/laws/discount_law_test.dart`, and
+  CI's `proofs` job checks it.
+
 ## 0.3.0 (2026-12-27)
 
 Goes with sheriff 0.3.0, installed with `--git-ref v0.3.0`. The gaps found

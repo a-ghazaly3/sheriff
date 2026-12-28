@@ -746,6 +746,7 @@ To find a property in the user's code, deputy uses the `testStart` event's `root
 | exhaustive | `held for all {N} cases: {label} = {bounds}, …` |
 | stateful tested | `held on {N} random action sequences of up to {M} steps (seed {S}). With 95% confidence, fewer than {300/N}% of generated sequences break it.` |
 | stateful exhaustive | `held in every reachable state within {M} steps ({K} states, merged by model).` |
+| proven (deputy, §7.7) | ``proven for every input where `{c1}` and `{c2}`, for a Lean model of `{f}`. The model and the translation matched the Dart code on all {X} bounded cases and {Y} random cases (VM).``, where each `{c}` is an `assume` condition's source. Without `assume` lines, `where …` is left out; without model functions, so is `, for a Lean model of …`, and it reads `The translation matched`; when an exhaust walk didn't complete, `all` is left out. |
 
 Numbers use thousands separators, and percentages use two significant figures. With 3 or fewer
 cases the bound would be 100% or more, so the confidence sentence is left out, and one case or
@@ -770,7 +771,8 @@ the workspace's floor (D32).
 | check | `dart pub get`, `dart format --set-exit-if-changed .`, `dart analyze --fatal-infos` |
 | rules | fail if `sheriff/lib` imports `dart:io` outside `platform/env_io.dart`; fail if `sheriff/lib` uses `Random` from `dart:math`; `tool/sync_skill_examples.dart --check` (§10, A17) |
 | skills | `skills_lint` 0.5.2 on `sheriff/skills/` (§10.3). 0.5.3 and later need Dart 3.12. A separate job, so that branch protection can require it on its own. |
-| vm | `dart test` in `sheriff`, `deputy` and `examples/cart` |
+| vm | `dart test` in `sheriff`, `deputy` and `examples/cart`. deputy's tests tagged `lean` skip there, since the job has no Lean. |
+| proofs | installs elan 4.5.0 and the toolchain in `examples/cart/proofs/lean-toolchain` (cached), runs `dart test -t lean` in `deputy`, then `deputy verify test/laws --proofs --json` in `examples/cart` and fails unless every law in its proofs lock is `proven` (§7.8, §7.10) |
 | web | `dart test -p chrome` and `dart test -p chrome --compiler dart2wasm` in `sheriff`. Not required for v0.1 (D34): the job runs with `continue-on-error`, and branch protection doesn't require it. |
 | min-sdk | resolve, analyze and test `sheriff` with Dart 3.5.0, its lowest supported SDK (D30) |
 | flutter-compat | on Flutter 3.41.9, whose `flutter_test` pins `test_api` 0.7.10 (R3), run `sheriff/tool/flutter_compat.sh` (ticket A4): it creates a throwaway app, adds `sheriff` as a path dev-dependency, and runs the tests in `sheriff/tool/flutter_compat/` under `flutter test`. It checks that passing properties, `stateful` and a widget test pass silently, that failing ones print a shrunk report and a reproduce string, and that `SHERIFF_SEED`, `SHERIFF_RUNS` and `SHERIFF_REPORT` reach sheriff as environment variables and as `--dart-define` values (§2.3), with the environment variable winning. Not a required check yet. |
@@ -1131,6 +1133,7 @@ loop
   on load or compile errors: send them to the agent, round++, retry
   stop when round > rounds (exit 2)
 check the property lock (exit 3 on a violation)
+with --proofs: check the proofs lock (§7.8; it doesn't change the exit code)
 write the report
 ```
 
@@ -1227,71 +1230,317 @@ each failed property as it failed, for a person to check.
   - guard violations
   - rounds used, and the agent's cost when the adapter reports it
 
-## 7. Proofs slice (stretch, stream C)
+## 7. Proofs (stream C, X1)
 
-- **Law subset.** Parameters are `int`, `bool` or enums. The body is `assume(<cond>);` lines, then
-  `final` locals, then `return <cond>;`. Expressions may use:
-  - literals
-  - `+ - * ~/ %`
-  - comparisons, `== !=`, `&& || !`, `?:`
-  - enum values
-  - calls to top-level functions in the target library whose types are in the subset
+`deputy prove` and `deputy verify --proofs` (design §8). The code is in `deputy/lib/src/prove/`.
+The pinned toolchain is `leanprover/lean4:v4.37.0`, with no Mathlib. Upgrading it means
+regenerating the fixed files below and checking the gate's exploit tests again, because Lean's API
+changes between versions.
 
-  Anything else is reported as unsupported, with its line, and the law keeps its tested or
-  exhaustive verdict.
-- **Translation:**
-  - `int` becomes `Int64`.
-  - `~/` and `%` map to `Sheriff.dartDiv` and `Sheriff.dartMod` in a fixed prelude, because Dart's
-    `%` is always non-negative while Lean's `Int64` operations aren't.
-  - Each law becomes `def Statement.<law> : Prop := ∀ …, hyps → conclusion`, plus two executable
-    versions: `def Assume.<law> : … → Bool` (all the `assume` lines) and `def Check.<law> : … → Bool`
-    (the conclusion). They're separate because, for an input the `assume` lines exclude, a single
-    `hyps → conclusion` check would just return `true`, and the translation check (below) would learn
-    nothing about the hypotheses.
-- **Project** (`proofs/` in the target package):
-  - `lean-toolchain`, pinned to `leanprover/lean4:v4.37.0`, the latest stable release on
-    2026-12-17. Upgrading it means regenerating the prelude and the server, because Lean's API
-    changes between versions.
-  - `lakefile.toml`, with one `lean_lib` using `globs = ["Models.+", "Proofs.+", "Generated.+"]`
-    (`roots` alone doesn't find the `Models.*` imports) and a `lean_exe` for the server. No Mathlib.
-  - `Sheriff/Prelude.lean`, fixed
-  - `Generated/Statements.lean`, from the translator
-  - `Generated/Theorems.lean`, from the translator: `theorem <law> : Statement.<law> := Proofs.<law>`
-  - `Models/*.lean` and `Proofs/*.lean`, written by the agent
-  - `Server.lean`, generated: a JSON-lines model server
+### 7.1 Law subset (C2)
 
-  The translator owns each theorem's name and type, so a proof that states something else fails
-  to build.
-- **Gate:**
-  - `lake build` succeeds from an empty `.lake`. A stale build can keep deleted modules visible
-    to the checker.
-  - With comments stripped first, the agent's files contain none of: `sorry`, `admit`, `axiom`,
-    `unsafe`, `implemented_by`, `extern`, `native_decide`, `bv_decide`, `set_option debug.`,
-    `run_cmd`, `run_tac`, `run_meta`, `elab`, `macro`, `syntax`, `initialize`, or `import Lean`.
-  - `lake env leanchecker Models Proofs Generated` exits 0. It re-checks every declaration
-    independently, and it's what catches a theorem added with `debug.skipKernelTC` (spike,
-    2026-12-17).
-  - Each generated theorem's axioms, listed by a generated metaprogram
-    (`Gate/AxiomsJson.lean`, using `Lean.collectAxioms`, one JSON line per theorem), are a subset
-    of `propext`, `Classical.choice` and `Quot.sound`. The gate writes this file itself, so it may
-    use metaprogramming.
-  - The `Generated/` files are byte-identical to fresh translator output.
-  - `proofs/deputy.lock` holds a SHA-256 of each law's source and statement, and they match.
-- **Refinement:**
-  - The server reads `{"fn": "...", "args": ["5", "3"]}` and answers `{"ok": "2"}` or
-    `{"throws": "..."}`. Int64 values travel as decimal strings.
-  - deputy generates a `forAll` per model function (Dart result against the model's result), and
-    one per law for the translation check: Dart's `assume` outcome against `Assume.<law>`, and, when
-    the input passes, the Dart body's result against `Check.<law>`. Each runs in exhaust mode first,
-    then on random cases.
-- **Writing proofs.** The brief for `deputy prove` tells the agent to try `grind` first. For `+`
-  and `-` on `Int64`, `grind` proves the laws directly, and core's `Int64` lemmas work too
-  (`toInt_add`, `toInt_sub`, `le_iff_toInt_le`, `le_toInt`, `toInt_lt`, `Int.bmod_eq_of_le`, then
-  `omega`). `*`, `~/`, `%` and the prelude's `dartDiv`/`dartMod` are untested. A failed proof gives
-  no counterexample, so sheriff finds one against the Dart code, as design §8.3 expects.
-- **Demo:** `examples/cart`'s `applyDiscount` (design §8.4). The proof fails on overflow. sheriff
-  replays the counterexample against Dart. The developer approves `assume(subtotal >= 0)`. The
-  law is then proven.
+`deputy/lib/src/prove/parser.dart` reads a test file with `package:analyzer` (resolved), finds
+every call to `law1`–`law4` from `package:sheriff`, and turns each into a `Law`
+(`prove/law.dart`) or a list of `Unsupported` diagnostics, each with its line, column and the
+construct, e.g. `line 12, column 20: a method call (.abs()) isn't in the law subset`. A law with a
+diagnostic still runs as a test and keeps its verdict.
+
+- **Name.** The description is a plain string literal (adjacent literals are joined; no
+  interpolation). The law's full name is the descriptions of its enclosing `group` calls and its
+  own, joined by spaces, as `package:test` names it. A `group` with a non-literal description is
+  unsupported.
+- **Id.** The full name, lowercased, with each run of characters outside `[a-z0-9]` replaced by
+  `_`, and `_` trimmed from both ends; `law_` is put in front when it's empty or starts with a
+  digit. Two laws with the same id in one run are a diagnostic on the second.
+- **Parameters.** Each parameter's static type is `int`, `bool`, or an enum declared in the
+  package's `lib/`. The parameter names are the law's binder names.
+- **Body.** A function expression with a block body: zero or more `assume(<cond>);` statements
+  (sheriff's top-level `assume`), then zero or more `final` local variables (`final x = e;` or
+  `final int x = e;`, one per statement), then `return <cond>;`. Or an expression body
+  `=> <cond>`, which has no assumptions or locals.
+- **Expressions:**
+  - `int` and `bool` literals (any `int` literal the VM accepts)
+  - parameters and earlier locals
+  - enum constants `E.v` of an enum in `lib/`
+  - parentheses
+  - `+ - * ~/ %` and unary `-` on `int`
+  - `< <= > >=` on `int`; `== !=` on two operands of the same type (`int`, `bool` or one enum)
+  - `&& || !` on `bool`
+  - `c ? a : b`, with `a` and `b` of the same type
+  - calls to top-level functions declared in the package's `lib/`, with only required positional
+    parameters, all of subset types, returning a subset type. Each call names a **model
+    function**.
+
+  Anything else (methods, getters, `double`, strings, collections, `is`, cascades, `??`,
+  `async`, function values, generic functions, functions from other packages or the SDK) is
+  unsupported.
+- **Model functions.** A law's model functions are the functions it calls, in order of first
+  call in the source. For each, the `Law` keeps its Dart name, its library path (`lib/…`), its
+  parameter and return types, and a SHA-256 of its declaration's source (for staleness, §7.8).
+- **Kept source.** For the translation check (§7.6), the `Law` also keeps the source text of each
+  `assume` condition, each local, and the returned condition; the source of each generator
+  argument, and whether that source is **portable**: it names nothing declared in the test file
+  itself; and the test file's imports.
+- **Hashes.** `sourceHash` is the SHA-256 of the law call's source text.
+
+### 7.2 Project (C1)
+
+`deputy prove` creates `proofs/` in the package, next to `pubspec.yaml`:
+
+```
+proofs/
+  lean-toolchain             leanprover/lean4:v4.37.0                        fixed
+  lakefile.toml              one lean_lib, one lean_exe (server)             fixed
+  .gitignore                 /.lake                                          fixed
+  Sheriff/Prelude.lean       dartDiv, dartMod                                fixed
+  Gate/Check.lean            the gate's checker, never built by lake         fixed
+  Generated/Types.lean       one inductive per enum the laws use             translator
+  Generated/Statements.lean  Assume.<id>, Check.<id>, Statement.<id>         translator
+  Generated/Theorems.lean    theorem Theorems.<id> := Proofs.<id>            translator
+  Server.lean                the model server (§7.5)                         translator
+  Models/<Module>.lean       Lean models of the model functions              agent
+  Proofs/<Law>.lean          theorem Proofs.<id>                             agent
+  deputy.lock                law and statement hashes, proven verdicts       deputy
+```
+
+- `lakefile.toml`: package `proofs`, a `lean_lib` named `Proofs` with
+  `globs = ["Sheriff.+", "Generated.+", "Models.+", "Proofs.+"]` (`roots` alone doesn't find
+  submodules), as the default target, and `lean_exe` `server` rooted at `Server`.
+- **Model modules.** One per Dart library: the path under `lib/` without `.dart`, each segment
+  in UpperCamelCase split on `_`. `lib/discount.dart` is `Models/Discount.lean` with namespace
+  `Models.Discount`; `lib/src/cart_math.dart` is `Models/Src/CartMath.lean`, namespace
+  `Models.Src.CartMath`. The model of `applyDiscount` is `Models.Discount.applyDiscount`, with
+  the same parameters in the same order.
+- **Proof modules.** One per law: its id in UpperCamelCase, so `discount_never_raises` is
+  `Proofs/DiscountNeverRaises.lean`, declaring `theorem Proofs.discount_never_raises`.
+- **Types.** `int` is `Int64`, `bool` is `Bool`, an enum `E` is `Types.E`, an `inductive` with
+  the Dart values as constructors in order, `deriving DecidableEq, Repr`. Two enums with the same
+  name in one run are a diagnostic.
+- **Names.** A Dart name that isn't a plain Lean identifier, or is a Lean keyword, is written in
+  `«»`.
+- Generated files start with `-- Generated by deputy. Do not edit: the gate compares this file
+  with a fresh translation.`
+
+### 7.3 Translation (C3)
+
+`prove/translator.dart` turns the laws into the generated files. It is fixed, tested code: the
+agent never writes a statement.
+
+- Each law becomes three definitions, each taking the law's model functions as parameters first
+  (named as in Dart, typed `Int64 → Int64 → Int64` and so on), then the law's parameters:
+  - `def Assume.<id> … : Bool`, the `assume` conditions joined with `&&` (`true` when there are
+    none);
+  - `def Check.<id> … : Bool`, the locals as `let`, then the returned condition;
+  - `def Statement.<id> (models…) : Prop := ∀ (params…), Assume.<id> models… params… = true →
+    Check.<id> models… params… = true`.
+
+  The statement is defined from the two executable versions, so the translation check (§7.6),
+  which runs them against the Dart law, checks the very statement that is proven.
+- **Statements never see agent code.** `Generated/Statements.lean` imports only
+  `Sheriff.Prelude` and `Generated.Types`. The models reach a statement only as arguments, in
+  `Generated/Theorems.lean`: `theorem Theorems.<id> : Statement.<id> Models.Discount.applyDiscount
+  := Proofs.<id>`. So no notation, macro or instance in an agent's file can change what a
+  statement means, and the gate checks the theorem's type exactly (§7.4).
+- **Expressions** (Bool form): literals as `(5 : Int64)`, `true`, `false`; `+ - *` and unary `-`
+  as Lean's `Int64` operations, which wrap like the VM; `~/` as `Sheriff.dartDiv` and `%` as
+  `Sheriff.dartMod` (Dart's `%` is never negative, Lean's `Int64` `%` takes the dividend's sign);
+  comparisons and `==` as `decide (a < b)`, `decide (a = b)`; `!=` as `!decide (a = b)`; `&& || !`
+  as Lean's `Bool` operators; `c ? a : b` as `if c then a else b`; calls as applications of the
+  model parameter; enum constants as `Types.E.v`.
+- **Division by zero.** Dart throws, and `Sheriff.dartDiv`/`dartMod` return Lean's value (`/ 0`
+  is 0, `% 0` is the dividend). The translation check reports the difference as a mismatch, so a
+  law that can divide by zero needs an `assume` that rules it out.
+- `Generated/Theorems.lean` imports the statements, every model module and every proof module of
+  the laws being proven.
+
+### 7.4 Gate (C4)
+
+`prove/gate.dart`. A proof counts only when every check passes. Each failed check is a
+`GateProblem` with the check's id, the file and line when there is one, and a message.
+
+1. **`files`.** The fixed and generated files (`Server.lean` included) are byte-identical to fresh
+   output. Every other file under `proofs/` (outside `.lake/`) is under `Models/` or `Proofs/`, or
+   is `lake-manifest.json` or `deputy.lock`. An extra `lakefile.lean` would change the build.
+   Each law's proof module and each model module its laws import exist; otherwise the problem
+   names the missing file and what goes in it (lake itself says only "no such file").
+2. **`banned`.** With comments (`--` and nested `/- -/`) stripped, no agent file contains, as a
+   word: `sorry`, `admit`, `axiom`, `unsafe`, `implemented_by`, `extern`, `native_decide`,
+   `bv_decide`, `run_cmd`, `run_tac`, `run_meta`, `run_elab`, `elab`, `elab_rules`, `macro`,
+   `macro_rules`, `syntax`, `declare_syntax_cat`, `notation`, `infix`, `infixl`, `infixr`,
+   `prefix`, `postfix`, `initialize`, `builtin_initialize`, `instance`, `opaque` or `#eval`; no
+   `set_option debug.` or `set_option trace.`; and no import of a module under `Lean`, `Lake`
+   or `Gate`. Words split at dots, so `Foo.sorry` counts; strings are searched too, and a
+   `"--"` in a string doesn't start a comment. `instance` is banned because the server
+   elaborates with the models in scope; `deriving` on a type is allowed. `#eval` is banned
+   because, with any module that imports `Lean` in scope, it runs metaprograms.
+3. **`build`.** Only when 1 and 2 pass, since building runs the agent's code: `proofs/.lake/build`
+   is deleted, then `lake build Generated.Theorems` succeeds. A stale build can keep deleted
+   modules visible to the checker. It builds only the theorems and what they import (the
+   `lakefile.toml` globs make every module part of the package; `roots` alone doesn't resolve the
+   imports), so a broken proof of a law outside the run doesn't block the others. For the same
+   reason the `banned` check reads only the agent files the build reaches: those the generated
+   files import, following every `import` line through `Models/` and `Proofs/`. Each `error:`
+   line becomes a problem with its file and line.
+4. **`kernel`.** `lake env leanchecker Sheriff Generated Models Proofs` (the prefixes the build
+   built) exits 0. It replays every declaration through the kernel, which catches a theorem
+   added with `debug.skipKernelTC` (spike, 2026-12-17) even past the word list.
+5. **`theorems`.** `lake env lean --run Gate/Check.lean` reads one JSON line per law
+   (`{"theorem": "Theorems.<id>", "statement": "Statement.<id>", "models": [...]}`), imports
+   `Generated.Theorems` at run time (its own source imports only `Lean`, so no agent syntax
+   reaches it), and writes one line per law with its axioms and problems. It checks that the
+   theorem exists and is a `theorem`; that its type is exactly `Statement.<id>` applied to the
+   model constants; that the statement is a definition from module `Generated.Statements`; that
+   each model, and every constant from `Models.*` or `Proofs.*` it uses, is a safe definition, a
+   theorem or an inductive type, never an axiom, an `opaque` (which is what a `partial def`
+   becomes), `implemented_by` or `extern`, so the server runs the code that was proven; and that
+   `Lean.collectAxioms` lists only `propext`, `Classical.choice` and `Quot.sound`. This rejects
+   `native_decide` and `bv_decide`, which add an axiom trusting compiled code, and a direct
+   `sorryAx`.
+
+### 7.5 Model server (C5)
+
+`Server.lean` is generated. It reads JSON lines, `{"fn": "Models.Discount.applyDiscount", "args":
+["5", "3"]}`, and answers each with one line, `{"ok": "2"}`, or `{"error": "…"}` for a request it
+can't serve. It serves every model function, and `Assume.<id>` and `Check.<id>` of every law,
+applied to the models. Values travel as strings: an `int` in decimal, a `bool` as `true` or
+`false`, an enum value by its Dart name. It reads until end of input, so one process serves a
+whole run. `lake build server` builds it to `proofs/.lake/build/bin/server`.
+
+### 7.6 Refinement and translation check (C5)
+
+`prove/refinement.dart` writes its files to `.dart_tool/deputy/prove/` (git-ignored, not
+analyzed, and `dart test` runs files there): `model_server.dart`, the JSON-lines client and the
+outcome encoding; `refinement_test.dart`; and one `translation_<n>_test.dart` per law test file,
+so laws from different files never share imports. It runs them with `dart test` (or `flutter
+test`), `SHERIFF_REPORT=json` and `SHERIFF_MODEL_SERVER` set to the server, reading the
+`SHERIFF/1` records as `verify` does. Each file starts the server in `setUpAll`. The scaffolding's
+import prefixes and locals start with `$`, so they can't clash with the law file's imports. The
+files declare:
+
+- **Refinement**, per model function: a `forAll` with the full-range generator of each parameter
+  type (`integers(min: -9223372036854775808, max: 9223372036854775807)`, which the exhaust
+  phase walks at its representative values where an unbounded `integers()` can't be exhausted;
+  `booleans()`; `enums(E.values)`), comparing the Dart function's outcome with the model's. An
+  outcome is the encoded value, or `throws <type>`. The Dart library is imported with a prefix,
+  so the law file's imports don't matter here.
+- **Translation check**, per law: a `forAll` whose random phase uses the law's own generators
+  (their source, with the test file's imports, rewritten to the new location), or the
+  full-range generator for a source that isn't portable; its exhaust phase always uses the
+  full-range generators. Dart's `assume` outcome, the `assume` conditions joined with `&&` from
+  their source, must equal `Assume.<id>`; when it's `true`, the outcome of the locals and the
+  returned condition, from their source, must equal `Check.<id>`.
+- Each runs twice, named `refinement (exhaustive): Models.Discount.applyDiscount`, `translation
+  (random): <id>` and so on: in exhaust mode with `Exhaustive(budget: 10000)` (§3.6), then on
+  `1000` random cases. A mismatch shrinks like any failure, and its reproduce string replays it.
+- **Replay** of a proposed counterexample (§7.7) runs the law's `assume` conditions and body,
+  from their source, on the given values only, with no server, and reports `confirmed` (the
+  input passes the assumptions and the law returns `false` or throws), `not-confirmed` or
+  `invalid` (a value that isn't one of the parameter's type).
+
+The evidence for a law is the sum over its translation check and the refinement of its model
+functions: cases run exhaustively and at random, the seeds, and whether every exhaust walk
+completed.
+
+### 7.7 `deputy prove` (C6)
+
+```
+deputy prove <test file>... [--agent <name>] [--rounds 3] [--json]
+```
+
+1. **Select** the laws in the files and parse them (§7.1). Unsupported laws are reported with
+   their diagnostics and skipped, and so are laws the translator leaves out for a clash (§7.3).
+2. **Write** `proofs/` (§7.2) and the generated files. Fixed files are rewritten if they differ.
+3. **Rounds.** Run the gate. When it fails because of some laws' own proof files or theorems and
+   not others, run it again without them, so the rest can still be proven; afterwards the
+   project is written for every law again. When laws are left and an agent is set, the agent
+   gets the prove brief (`.dart_tool/deputy/prove/brief-<n>.md`) about every law, with the
+   gate's problems from both runs and the mismatches, and may change only `proofs/Models/` and
+   `proofs/Proofs/`, plus `proofs/lake-manifest.json` (lake writes it on a new project's first
+   build) and `.dart_tool/deputy/prove/proposals.json` (guard policy `prove`,
+   `guard.outside_proofs`). Claude Code may also run `lake +<toolchain> -d proofs build` and
+   `lake +<toolchain> -d proofs env lean` (elan takes the toolchain from the working directory,
+   not from `-d`, so it's named). Then the gate runs again, for at most `rounds` rounds. With
+   `--agent print` deputy writes the brief and stops. An agent may also have run `deputy prove` itself, with no
+   `--agent`, after writing the files. A run with an agent needs a clean work tree outside
+   `test/` and `proofs/` (§6.1).
+4. **Proposals.** Before each attempt, deputy reads and deletes `proposals.json`:
+   `{"proposals": [{"law": "<id>", "kind": "assume", "condition": "subtotal >= 0", "reason":
+   "…"}, {"law": "<id>", "kind": "counterexample", "values": {"subtotal":
+   "-9223372036854775808", "discount": "1"}, "reason": "…"}]}`. A counterexample is replayed
+   against the Dart law (§7.6) and reported `confirmed`, `not-confirmed` or `invalid`. It is
+   never accepted on the agent's word. An assumption must be one Dart expression. In a terminal
+   deputy shows it and asks; on yes it inserts `assume(<condition>);` after the law's last
+   `assume` (or first in the body; an expression body becomes a block), formats the file,
+   parses and translates again, and goes on. Without a terminal it reports it `pending`, with the
+   line to add, and the law stays unproven.
+5. **Refine** (§7.6) the laws the gate passed, after `lake build server`. On a mismatch, the
+   agent gets the counterexample and may change only the Lean model; then the gate and
+   refinement run again, within `rounds`.
+6. **Record** each proven law in `proofs/deputy.lock` (§7.8), and drop the entries of laws in
+   the given files that aren't proven now.
+
+Exit codes: 0 when every selected law is proven; 1 when one isn't (unsupported, unproven, a
+refinement or translation mismatch, a confirmed counterexample, a pending assumption); 3 for a
+guard violation; 4 when Lean is missing (`lean.not_found`) or a tool fails; 64 for no test file,
+or files with no law (`prove.no_laws`). `--json` prints `deputy.prove/1`: the package, the toolchain,
+the agent runs, and per law its id, name, file, line, status (`proven`, `unproven`,
+`unsupported`, `mismatch`, `counterexample`, `assumption-proposed`), the diagnostics or gate
+problems, proposals, and for a proven law the evidence and the fixed wording (§4.3).
+
+### 7.8 `deputy.lock` and staleness (C6, C7)
+
+`proofs/deputy.lock` is JSON, `"schema": "deputy.proofs/1"`, with one entry per proven law, keyed
+by id: `file`, `name`, `theorem`, `lawHash` (§7.1), `statementHash` (SHA-256 of the law's
+`Assume`/`Check`/`Statement` text), `models` (each model function's library, name and source hash),
+`codeHash` (SHA-256 over the package's `lib/`, every file's path and content, so a helper a model
+function calls counts), `modelsHash` (the same over `proofs/Models/`),
+`toolchain`, `platform` (`vm`: proofs model native 64-bit ints, D35), and `evidence` (§7.6).
+
+`deputy verify --proofs` runs the usual verify, then checks every lock entry, in id order (not
+only those of the test files verify ran):
+
+- the law's test file is gone, the law isn't there (renamed, removed, or outside the subset now),
+  its `lawHash` changed, the translator leaves it out for a clash, or its translation's
+  `statementHash` changed: **stale**, tested or exhaustive until `deputy prove` proves it again;
+- otherwise the gate runs on the remaining laws (Lean must be installed; without it,
+  `lean.not_found`, exit 4). A law it fails is **gate-failed**;
+- a law that passes the gate and whose `codeHash`, `modelsHash` or model functions' source hashes
+  changed has its refinement run again with no agent: when it passes the law stays **proven**
+  (design §8.8) and its lock entry takes the new hashes and evidence; on a mismatch it's
+  **mismatch**, and the entry is left as it was. Changes outside `lib/`, such as a dependency's
+  new version, aren't tracked;
+- any other law that passes the gate stays **proven**, with the evidence in its entry.
+
+verify doesn't remove stale or failed entries: `deputy prove` replaces them. Without a lock, or
+with an empty one, the check runs no Lean. It puts back every fixed and generated file it wrote,
+so it changes nothing under `proofs/` but the lock (and `.lake/`).
+
+The verify report gets a `## Proofs` section and its JSON a `proofs` field; `deputy.verify/1` gets
+`proofs`: `null` without the flag, otherwise `lean` (`lake --version`'s first line, or `null` when
+no law needed Lean) and `laws`, one per entry with `id`, `name`, `file`, `theorem`, `status`
+(`proven`, `stale`, `gate-failed`, `mismatch`), `reason`, `refined` (whether the refinement ran
+again), `gate`, `mismatches`, `refinementProblems` and, for a proven law only, `wording` (§4.3). A
+stale or failed proof doesn't change verify's exit code: the law's own test still decides it. So
+CI checks the statuses in the JSON (§5).
+
+### 7.9 Writing proofs
+
+The prove brief tells the agent to unfold the statement (`intro`, then `simp [Assume.<id>,
+Check.<id>, model…] at *`) and try `grind`, then `omega` after `Int64.toInt` rewriting
+(`Int64.le_iff_toInt_le`, `Int64.toInt_add`, `Int64.toInt_sub`, `Int.bmod_eq_of_le`). For `+`
+and `-` on `Int64`, `grind` proves the laws tried so far. A failed proof gives no counterexample,
+so the agent proposes one and sheriff checks it against the Dart code, as design §8.3 expects.
+
+### 7.10 Demo (C7)
+
+`examples/cart/test/laws/discount_law_test.dart` holds the law `a discount never raises the
+amount to pay`, with `assume(discount >= 0)` and `assume(subtotal >= 0)`. Without the second
+assumption the proof can't be completed: the model wraps at the smallest `int` like Dart, and
+sheriff confirms the counterexample `subtotal = -9223372036854775808, discount = 1` against the
+Dart code. With it, the law is proven. `examples/cart/proofs/` holds the model
+(`Models/Discount.lean`), the proof (`Proofs/ApplydiscountADiscountNeverRaisesTheAmountToPay.lean`),
+the generated and fixed files, and `deputy.lock`; `.lake/` is ignored. CI's `proofs` job runs
+`deputy verify test/laws --proofs` on the cart (§5).
 
 ## 8. sheriff's own tests
 
@@ -1351,7 +1600,7 @@ others, and a `custom` agent that edits `lib/` exits 3 (`guard.outside_test`) an
 manual run with `--agent claude` is recorded in `docs/trials/` before the release.
 
 The agent trial's copy (§10.4) is a fresh git repository with one commit, holding only `lib/`,
-`pubspec.yaml` and `analysis_options.yaml`: no `test/`, `properties/` or `.dart_tool/`, and none of
+`pubspec.yaml` and `analysis_options.yaml`: no `test/`, `properties/`, `proofs/` or `.dart_tool/`, and none of
 this repository's history, whose commit messages name the bugs. Its `pubspec.yaml` drops
 `resolution: workspace` and the path dev-dependency on sheriff. Nothing from `properties/` may go
 into sheriff's `lib/`, `example/` or skills, which the trial agent can read.

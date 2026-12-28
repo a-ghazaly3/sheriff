@@ -28,6 +28,9 @@ abstract interface class AgentAdapter {
 
 /// The adapter for [agent], set up from [config] for [package].
 ///
+/// [claudeTools] adds to the tools Claude Code may use, e.g. `lake` for
+/// `deputy prove`; the other agents don't restrict their tools.
+///
 /// Throws `agent.command_missing` or `config.invalid_value` when the
 /// `custom` agent's `command` is missing or can't be used.
 AgentAdapter agentAdapter(
@@ -35,11 +38,13 @@ AgentAdapter agentAdapter(
   required DeputyConfig config,
   required DartPackage package,
   required ProcessRunner processes,
+  List<String> claudeTools = const [],
 }) => switch (agent) {
   AgentName.claude => ClaudeAdapter(
     processes,
     config: config.claude,
     tool: package.tool,
+    extraTools: claudeTools,
   ),
   AgentName.print => const PrintAdapter(),
   AgentName.custom => CustomAdapter.fromConfig(processes, config.command),

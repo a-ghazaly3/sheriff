@@ -114,7 +114,7 @@ ok    sheriff sheriff 0.3.0 resolves (git ref v0.3.0, in dev_dependencies).
 ok    git     A git work tree with nothing uncommitted outside test/, so deputy can undo what an agent changes.
 ok    agent   print: deputy writes the brief and runs no agent. Give the brief to yours.
 ok    skills  Installed in .claude/skills/ and .agents/skills/, the same files sheriff 0.3.0 ships.
-skip  lean    Not needed: the package has no proofs/ directory. Only `deputy prove` uses Lean.
+skip  lean    Not needed: the package has no proofs/ directory. Only `deputy prove` and `deputy verify --proofs` use Lean.
 
 Ready: nothing to fix.
 ```
@@ -354,10 +354,10 @@ $ echo $?
 | `deputy scan <file\|dir>...` | works | Suggests property patterns, and the strongest verdict each could reach, for each declaration |
 | `deputy brief <file>` | works | Prints the brief, for an agent already in a session |
 | `deputy generate <file>... [--agent <name>] [--rounds <n>]` | works | Briefs an agent to write properties, undoes anything it changes outside `test/`, then checks the tests it wrote with `verify` |
-| `deputy verify [<test file>...] [--agent <name>] [--rounds <n>]` | works; triage is deferred past v0.1 | Formats, analyzes and runs the property tests, checks the property lock, and writes the report |
+| `deputy verify [<test file>...] [--agent <name>] [--rounds <n>] [--proofs]` | works; triage is deferred past v0.1 | Formats, analyzes and runs the property tests, checks the property lock (and with `--proofs` the proven laws), and writes the report |
 | `deputy approve <id>` | works, in an interactive terminal only | A person approves a change to a locked property |
 | `deputy triage <id> <bug\|wrong-property> <reason>` | works | Records whether a locked failure is a bug or a wrong property, so the report lists them apart |
-| `deputy prove <test file>...` | not available in v0.1 (stretch) | Proves the laws in a test file with Lean |
+| `deputy prove <test file>... [--agent <name>] [--rounds <n>]` | works (needs Lean) | Proves the laws in test files with Lean, and checks each Lean model against the Dart code |
 
 Every command takes `--json`, before or after the command name.
 `deputy <command> --help` (or `deputy help <command>`) shows each command's
@@ -433,7 +433,7 @@ blocks a run, and doctor then exits with 4; a `warn` doesn't.
 | `lock` | git doesn't ignore `deputy.lock`, so the lock reaches the team. Only warns; the fix is `!deputy.lock` in `.gitignore`, which `deputy init` adds. Skipped outside a git work tree. |
 | `agent` | The configured agent's CLI: `claude --version` runs for `claude`; the first word of `command` is on `PATH` for `custom` (found, never run); `print` needs nothing. Skipped when `deputy.yaml` is invalid. |
 | `skills` | Every file of each skill the resolved sheriff ships is installed in `.claude/skills/` or `.agents/skills/` with the same bytes. Extra files are ignored. Only warns; the fix is `deputy init --skills`. |
-| `lean` | `lake --version` runs, only when the package has `proofs/`. Only warns, since only `prove` needs it. |
+| `lean` | `lake --version` runs in `proofs/` (where elan finds the toolchain), only when the package has `proofs/`. Only warns, since only `prove` and `verify --proofs` need it. |
 
 `--for verify` checks only what `deputy verify` without `--agent` needs: no
 agent runs, so `git` and `agent` are skipped and a missing `pubspec.lock` only
@@ -640,6 +640,15 @@ deputy verify test/sheriff/ --agent claude --rounds 2      # send compile errors
   status, each test, the totals, the analysis or load errors, the agent's
   rounds (brief, run, cost and what the guard allowed), the lock (`locked`,
   `added`, `cleared`), and the command to run next.
+- **`--proofs`** also checks every law in `proofs/deputy.lock` (see
+  [`deputy prove`](#deputy-prove)): a law whose source or Lean statement
+  changed is `stale`; the others go through the gate again (Lean must be
+  installed), and a law whose model function's Dart code changed has its
+  refinement run again, with no agent. Each law comes out `proven` (with the
+  proven wording), `stale`, `gate-failed` or `mismatch`, in the output, in
+  `proofs` in the JSON and in the report's `## Proofs` section. It doesn't
+  change the exit code, since each law's own test decides that, so CI checks
+  `.proofs.laws[].status` in the JSON.
 - **Not in v0.1:** automatic triage, where an agent classifies each failed
   property as a bug or a wrong property, is deferred. A person or an agent
   records a classification with [`deputy triage`](#deputy-triage).
@@ -678,13 +687,73 @@ the property stays locked, and changing it still needs a person to run
 
 ### `deputy prove`
 
-Not available in v0.1: it fails with `command.not_implemented`. It is planned
-to prove the laws in a test file with Lean, and to check the Lean model against
-the Dart code.
+```sh
+deputy prove test/laws/discount_law_test.dart                  # check the models and proofs in proofs/
+deputy prove test/laws/discount_law_test.dart --agent claude   # an agent writes them
+deputy prove test/laws/discount_law_test.dart --json
+```
+
+Proves the laws (`law1`–`law4`) in the given test files with Lean, for every
+input, and checks that each Lean model matches the Dart code it stands for.
+It needs Lean: install elan (`brew install elan-init`, or the
+[elan-init script](https://github.com/leanprover/elan)); the toolchain comes
+from `proofs/lean-toolchain`, which deputy pins.
+
+- **The law subset.** A law can be proven when its inputs are `int`, `bool`
+  or an enum from the package's `lib/`, and its body is `assume` lines,
+  `final` locals and one `return`, over literals, the inputs, integer,
+  comparison and boolean operators, `?:`, and calls to top-level functions
+  in `lib/` whose parameters and result have those types. Each function it
+  calls gets a Lean model. Anything else (methods, `double`, strings,
+  collections, …) is reported as `unsupported` with its file, line and
+  column (spec §7.1); the law still runs as a test.
+- **The project.** deputy writes `proofs/`, a Lean 4 project with no
+  Mathlib: fixed files, and `Generated/` with each law's statement, which
+  deputy translates and the agent never writes. The agent writes the models
+  in `proofs/Models/` and the proofs in `proofs/Proofs/`. Commit `proofs/`
+  except `.lake/`, which its `.gitignore` leaves out.
+- **The gate** decides, not the agent: the generated files are unchanged; no
+  agent file uses `sorry`, `axiom`, `native_decide` or another banned word;
+  `lake build` passes from an empty build directory; `leanchecker` replays
+  it through the kernel; and each theorem has exactly the generated type and
+  uses no axiom beyond `propext`, `Classical.choice` and `Quot.sound`.
+- **Refinement.** A proof is about the Lean model, so sheriff then runs the
+  model (through a small server built from `proofs/`) against the Dart
+  function, and the translated law against the Dart law: every case of a
+  bounded exhaust, then random cases, on the VM. A disagreement is a
+  `mismatch`, with the counterexample.
+- **With `--agent`,** the gate's problems and mismatches go back to the agent
+  in `.dart_tool/deputy/prove/brief-<n>.md`, for at most `rounds` rounds.
+  The guard lets the agent change only `proofs/Models/`, `proofs/Proofs/`,
+  `proofs/lake-manifest.json` (which lake writes) and
+  `.dart_tool/deputy/prove/proposals.json`
+  (`guard.outside_proofs`). The run needs a clean work tree outside `test/`
+  and `proofs/`. `--agent print` writes the brief and stops.
+- **Proposals.** An agent that finds the law false writes a counterexample
+  to `proposals.json`; sheriff replays it against the Dart law and reports
+  `counterexample` only if the Dart code really breaks the law there. It can
+  also propose an `assume` line. Only a person adds one: at a terminal deputy
+  asks, and on yes it adds the line to the law; otherwise the law is
+  `assumption-proposed`.
+- **Exit codes:** 0 when every law is proven, 1 otherwise. Each law is
+  `proven`, `unproven`, `unsupported`, `mismatch`, `counterexample` or
+  `assumption-proposed`. A proven law gets the fixed wording, such as
+  ``proven for every input where `discount >= 0` and `subtotal >= 0`, for a
+  Lean model of `applyDiscount`. The model and the translation matched the
+  Dart code on all 98 bounded cases and 2,000 random cases (VM).``
+- **`proofs/deputy.lock`** records each proven law with the hashes of its
+  source, statement and model functions, and the evidence.
+  [`deputy verify --proofs`](#deputy-verify) checks those entries later.
+- With `--json`, stdout gets a `deputy.prove/1` document (with a JSON
+  Schema in `doc/schema/`).
+
+`examples/cart` has a proven law: `test/laws/discount_law_test.dart`, with
+its model and proof in `examples/cart/proofs/`.
 
 ## Agents
 
-The agent is `agent` in `deputy.yaml`, or `--agent` on `generate` and `verify`.
+The agent is `agent` in `deputy.yaml`, or `--agent` on `generate`, `verify`
+and `prove`.
 
 - **`claude`** sends the brief on stdin to `claude -p --output-format json
   --permission-mode acceptEdits --allowedTools Read Edit Write Glob Grep
@@ -693,7 +762,9 @@ The agent is `agent` in `deputy.yaml`, or `--agent` on `generate` and `verify`.
   "Bash(deputy scan:*)" --no-session-persistence --max-budget-usd
   <max_budget_usd>`, plus `--model <model>` when `deputy.yaml` sets one. In a
   Flutter package the agent may run `flutter analyze` and `flutter test`
-  instead of the `dart` ones. The result reports what the run cost. Install
+  instead of the `dart` ones. For `deputy prove` it may run `lake
+  +<toolchain> -d proofs build` and `lake +<toolchain> -d proofs env lean`
+  instead. The result reports what the run cost. Install
   Claude Code with `npm install -g @anthropic-ai/claude-code` and sign in once.
 - **`print`** writes the brief, prints its path, and stops. Give it to any
   agent, then run `deputy verify`. It runs nothing, so it needs no git.
@@ -713,7 +784,13 @@ kills the agent.
 ## The guard
 
 Whenever deputy runs an agent (`generate`, `verify --agent`), the agent may
-change only `test/`. deputy undoes everything else and exits with 3.
+change only `test/`. deputy undoes everything else and exits with 3. Under
+`deputy prove` it may change only `proofs/Models/`, `proofs/Proofs/`,
+`proofs/lake-manifest.json` and `.dart_tool/deputy/prove/proposals.json`
+instead (`guard.outside_proofs`). The agent's `lake build` compiles its own
+Lean files, and Lean runs code while it compiles (`#eval`), before the gate
+looks at them: like `dart test` during `generate`, that runs agent-written
+code on your machine.
 
 - **Before each run,** deputy records where `HEAD` points, every ref
   (branches, tags, the stash, `refs/replace/`), git's index, git's hooks,
@@ -888,7 +965,7 @@ usually comes down to.
 | Code | Exit | When | Fix |
 |---|---|---|---|
 | `usage.invalid` | 64 | The command line was rejected: an unknown command or option, a value that isn't allowed, or arguments to a command that takes none (or the wrong number). | Run `deputy <command> --help` and fix the command line. |
-| `command.not_implemented` | 64 | The command, or one of its flags, isn't built yet: `prove` in v0.1. | Use a newer deputy, or leave the command out. |
+| `command.not_implemented` | 64 | The command, or one of its flags, isn't built yet. No command raises it now: `prove` did until it was built. | Use a newer deputy, or leave the command out. |
 | `needs.terminal` | 64 | A step needs to ask a person, and stdin or stdout isn't an interactive terminal, or `NO_COLOR` or `--json` was given. Only `approve` asks. | A person runs the command in their own terminal, without `--json`. |
 
 ### `deputy.yaml`
@@ -924,6 +1001,8 @@ usually comes down to.
 | `tool.not_found` | 4 | A tool deputy runs, `dart`, `flutter` or `git`, isn't on `PATH`; `scan` found no Dart SDK; or `init --skills` on Dart 3.11 found no activated skills CLI. | Install the tool and put it on `PATH`, set `DART_SDK`, or run `dart pub global activate skills`. |
 | `tool.failed` | 4 | A tool deputy ran failed, e.g. `pub get --enforce-lockfile` when `pubspec.lock` doesn't match `pubspec.yaml`. The message shows what it printed. | Run the command from the message yourself, and fix what it reports. |
 | `tool.timed_out` | 4 | A tool deputy ran didn't finish in time, and deputy stopped it. For `dart test`, the message names the tests still running. | Find the test that hangs or runs long, and fix it. |
+| `lean.not_found` | 4 | `deputy prove` or `verify --proofs` needs Lean, and `lake` isn't on `PATH`. | Install Lean with elan (`brew install elan-init`, or the elan-init script), which reads the toolchain from `proofs/lean-toolchain`. |
+| `prove.no_laws` | 64 | The files given to `deputy prove` declare no law (`law1`–`law4`). | Write the property as a law (spec §7.1), or give the file that has one. |
 | `verify.no_tests` | 64 | `verify` found no tests: no `_test.dart` files under `tests` from `deputy.yaml` or in a directory given, or test files that declare no tests. | Write properties there, or `deputy generate lib/<file>.dart`. |
 
 ### Git
@@ -948,6 +1027,7 @@ usually comes down to.
 |---|---|---|---|
 | `guard.outside_test` | 3 | While writing tests or fixing their compile errors, the agent changed files outside `test/`. deputy undid the changes, and the message lists them. | Run the command again. Make changes outside `test/` yourself, and commit them first. |
 | `guard.outside_triage_file` | 3 | During triage, the agent changed a file other than `.dart_tool/deputy/triage.json`. deputy undid the changes. Not raised in v0.1: triage is deferred. | Run the command again. |
+| `guard.outside_proofs` | 3 | During `deputy prove`, an agent changed a file outside `proofs/Models/`, `proofs/Proofs/`, `proofs/lake-manifest.json` and `.dart_tool/deputy/prove/proposals.json`. deputy undid the changes. | Run `deputy prove` again. If the change was needed, make it yourself and commit it. |
 | `guard.protected_file` | 3 | The agent changed `deputy.lock`, or a test file with a locked property. deputy undid the changes. | Run the command again. Only a person changes a locked property, through `deputy approve`. |
 | `guard.git_changed` | 3 | The agent moved `HEAD`, created, moved or deleted a ref (a branch, a tag, `refs/replace/`), or changed git's hooks, config or `info/` files, and nothing else. deputy put them back. | Run the command again. |
 | `guard.test_deleted` | 3 | In a `verify` compile-fix round, the agent deleted a test file deputy was checking. | Bring it back with the `git checkout` in the hint. |

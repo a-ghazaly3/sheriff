@@ -649,7 +649,8 @@ void main() {
       expect(run.calls.where((c) => c.executable == 'lake'), isEmpty);
     });
 
-    test('is checked with proofs/', () async {
+    test('is checked with proofs/, in proofs/ where elan finds the '
+        'toolchain', () async {
       final dir = readyPackage();
       writeFiles(dir, {'proofs/lean-toolchain': 'leanprover/lean4:v4.26.0\n'});
       git(dir, ['add', '-A']);
@@ -659,6 +660,10 @@ void main() {
       final check = _check(run, 'lean');
       expect(check['status'], 'ok');
       expect(check['message'], 'Lake version 5.0.0 (Lean version 4.26.0)');
+      expect(
+        run.calls.singleWhere((c) => c.executable == 'lake').workingDirectory,
+        p.join(dir.path, 'proofs'),
+      );
     });
 
     test('only warns when lake is missing', () async {

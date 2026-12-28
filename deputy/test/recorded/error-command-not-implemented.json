@@ -1,9 +1,0 @@
-{
-  "schema": "deputy.error/1",
-  "command": "prove",
-  "error": {
-    "code": "command.not_implemented",
-    "message": "`deputy prove` is not implemented yet.",
-    "hint": "This version of deputy runs only `deputy init`, `deputy doctor`, `deputy scan`, `deputy brief`, `deputy generate`, `deputy verify`, `deputy approve`, `deputy triage`. A newer one may have `deputy prove`: `dart pub global activate --source git https://github.com/a-ghazaly3/sheriff.git --git-path deputy`."
-  }
-}

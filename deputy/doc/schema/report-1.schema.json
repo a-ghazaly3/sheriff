@@ -6,7 +6,7 @@
   "type": "object",
   "required": [
     "schema", "status", "error", "files", "targets", "bugs", "otherFailures",
-    "loadErrors", "diagnostics", "lock", "guard",
+    "loadErrors", "diagnostics", "lock", "proofs", "guard",
     "agent", "rounds", "costUsd"
   ],
   "additionalProperties": false,
@@ -119,6 +119,10 @@
       "description": "As in deputy.verify/1, except that `changed` lists the locked properties that changed since they failed.",
       "type": "object",
       "required": ["locked", "added", "cleared", "changed"]
+    },
+    "proofs": {
+      "description": "As in deputy.verify/1: what `--proofs` found, or null without it.",
+      "type": ["object", "null"]
     },
     "guard": {
       "description": "Each agent run the guard checked, with its violations.",

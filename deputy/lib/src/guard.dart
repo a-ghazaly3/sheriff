@@ -89,11 +89,31 @@ class GuardPolicy {
     code: ErrorCode.guardOutsideTriageFile,
   );
 
+  /// While an agent models and proves laws (`deputy prove`, spec §7.7): only
+  /// the Lean models and proofs, and the proposals file.
+  ///
+  /// Lake writes `proofs/lake-manifest.json` on the agent's first build of a
+  /// new project, so it may change too; the gate allows any manifest, since
+  /// the fixed lakefile requires no package.
+  factory GuardPolicy.prove() => GuardPolicy(
+    phase: 'prove',
+    allowed: const [
+      'proofs/Models/',
+      'proofs/Proofs/',
+      'proofs/lake-manifest.json',
+      proposalsFile,
+    ],
+    code: ErrorCode.guardOutsideProofs,
+  );
+
+  /// Where the prove agent writes its proposals (spec §7.7).
+  static const proposalsFile = '.dart_tool/deputy/prove/proposals.json';
+
   /// Where the triage agent writes its classifications (spec §6.7).
   static const triageFile = '.dart_tool/deputy/triage.json';
 
-  /// A name for the phase, used in messages: `generation`, `compile-fix` or
-  /// `triage`.
+  /// A name for the phase, used in messages: `generation`, `compile-fix`,
+  /// `triage` or `prove`.
   final String phase;
 
   /// The files and directories the agent may change.

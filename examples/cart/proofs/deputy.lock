@@ -1,0 +1,38 @@
+{
+  "schema": "deputy.proofs/1",
+  "laws": {
+    "applydiscount_a_discount_never_raises_the_amount_to_pay": {
+      "file": "test/laws/discount_law_test.dart",
+      "name": "applyDiscount a discount never raises the amount to pay",
+      "theorem": "Theorems.applydiscount_a_discount_never_raises_the_amount_to_pay",
+      "lawHash": "c8c588461ed9899543a2dc83d296f25a2990b3282a1070bd3360ac546a26bc5c",
+      "statementHash": "10ee2375741307d155e1a0aee2c7ee4f02b50e71bbbe217c281f4d1c273e3aeb",
+      "models": [
+        {
+          "library": "lib/discount.dart",
+          "name": "applyDiscount",
+          "sourceHash": "01db7a77ff40f3efd6af50fde9cb6254471947294e9e69847714f844181c8909"
+        }
+      ],
+      "codeHash": "94cc062a4db55074df235d278ad2039a8f9bcffe52d0fbeec96841505afc0a72",
+      "modelsHash": "d947e020dc68b421a64e4557a05e766adffcb3e5f5df4235924540b3207efbf6",
+      "toolchain": "leanprover/lean4:v4.37.0",
+      "platform": "vm",
+      "evidence": {
+        "exhaustive": {
+          "cases": 98,
+          "complete": true
+        },
+        "random": {
+          "cases": 2000
+        },
+        "seeds": [
+          "ecd48a15",
+          "ecdfaab2",
+          "ecd48981",
+          "ecdfa9d5"
+        ]
+      }
+    }
+  }
+}

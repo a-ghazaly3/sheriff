@@ -4,6 +4,8 @@ import '../config.dart';
 import '../git.dart';
 import '../output.dart';
 import '../package.dart';
+import '../prove/proofs_check.dart';
+import '../prove/refinement.dart' show Mismatch;
 import '../verify/outcome.dart';
 import '../verify/test_events.dart';
 import '../verify/test_files.dart';
@@ -33,6 +35,14 @@ class VerifyCommand extends DeputyCommand {
             'How many times compile errors go back to the agent (default: '
             '`rounds` in deputy.yaml, 3).',
         valueHelp: 'n',
+      )
+      ..addFlag(
+        'proofs',
+        negatable: false,
+        help:
+            'Also check the proven laws in proofs/deputy.lock: run the gate '
+            'again, and the refinement for models whose Dart code changed. '
+            'Needs Lean (elan).',
       );
   }
 
@@ -43,7 +53,9 @@ class VerifyCommand extends DeputyCommand {
   String get description =>
       'Format, analyze and run the property tests, check the property lock, '
       'and report.\n\n'
-      'Without test files, verify runs every test under `tests` from '
+      'With --proofs, verify also says which laws in proofs/deputy.lock are '
+      'still proven, are stale, or no longer pass the gate or the '
+      'refinement; that doesn\'t change the exit code. Without test files, verify runs every test under `tests` from '
       'deputy.yaml. Exits with 1 when a property fails, and with 2 when the '
       'tests don\'t compile (with --agent: still, after `rounds` rounds).';
 
@@ -53,6 +65,7 @@ class VerifyCommand extends DeputyCommand {
   @override
   List<String> get examples => [
     'deputy verify --json',
+    'deputy verify --proofs',
     'deputy verify test/sheriff/cart_test.dart --agent claude --rounds 2',
   ];
 
@@ -80,9 +93,11 @@ class VerifyCommand extends DeputyCommand {
     // The print agent runs nothing, so there's nothing to guard. It hands
     // the fix to someone, who then checks it with a plain `deputy verify`.
     final runsAgent = agent != null && agent is! PrintAdapter;
+    final proofs = argResults!.flag('proofs');
     final rerun = [
       'deputy verify',
       ...argResults!.rest.map(shellQuote),
+      if (proofs) '--proofs',
       if (runsAgent) ...[
         '--agent $agentName',
         if (argResults!.option('rounds') case final String n) '--rounds $n',
@@ -93,15 +108,16 @@ class VerifyCommand extends DeputyCommand {
         : null;
     if (runsAgent) VerifyTools.requireLockfile(package, rerun: rerun);
 
+    final tools = VerifyTools(
+      processes: host.processes,
+      package: package,
+      log: output.log,
+      enforceLockfile: runsAgent,
+    );
     final outcome = await Verifier(
       package: package,
       files: files,
-      tools: VerifyTools(
-        processes: host.processes,
-        package: package,
-        log: output.log,
-        enforceLockfile: runsAgent,
-      ),
+      tools: tools,
       processes: host.processes,
       rerun: rerun,
       log: output.log,
@@ -109,6 +125,15 @@ class VerifyCommand extends DeputyCommand {
       git: git,
       rounds: rounds,
       interrupts: host.interrupts,
+      checkProofs: proofs
+          ? ProofsChecker(
+              package: package,
+              processes: host.processes,
+              tools: tools,
+              log: output.log,
+              rerun: rerun,
+            ).check
+          : null,
     ).verify();
     return VerifyResult(package: package, outcome: outcome, rerun: rerun);
   }
@@ -145,12 +170,14 @@ class VerifyResult implements CommandResult {
       'flutter': package.isFlutter,
     },
     ...outcome.toJson(),
+    'proofs': outcome.proofs?.toJson(),
     'next': next,
   };
 
   @override
   List<String> toLines(Style style) => [
     ...verifyLines(outcome, style),
+    if (outcome.proofs case final proofs?) ...proofLines(proofs, style),
     if (outcome.costUsd case final num cost)
       'Cost: \$${cost.toStringAsFixed(2)}',
     if (verifyNext(outcome, rerun: rerun) case final String line) line,
@@ -273,6 +300,34 @@ List<String> verifyLines(VerifyOutcome outcome, Style style) {
     lines.add(
       'Compile-fix rounds: ${outcome.roundsUsed} of ${outcome.roundLimit}.',
     );
+  }
+  return lines;
+}
+
+/// What `--proofs` found, for a person: one line per proven law.
+List<String> proofLines(ProofsCheck proofs, Style style) {
+  if (proofs.laws.isEmpty) return ['Proofs: proofs/deputy.lock lists none.'];
+  final lines = <String>[];
+  for (final law in proofs.laws) {
+    final label = switch (law.status) {
+      ProofCheckStatus.proven => style.green('proven'),
+      ProofCheckStatus.stale => style.yellow('stale'),
+      ProofCheckStatus.gateFailed => style.red('gate failed'),
+      ProofCheckStatus.mismatch => style.red('mismatch'),
+    };
+    lines.add('$label ${style.bold(law.entry.name)} (${law.entry.file})');
+    if (law.wording ?? law.reason case final String text) {
+      lines.add('  $text');
+    }
+    for (final g in law.gateProblems) {
+      lines.add('  $g');
+    }
+    for (final m in law.refinement?.mismatches ?? const <Mismatch>[]) {
+      lines.addAll(_indented(m.message, 2));
+    }
+    for (final problem in law.refinement?.problems ?? const <String>[]) {
+      lines.addAll(_indented(problem, 2));
+    }
   }
   return lines;
 }

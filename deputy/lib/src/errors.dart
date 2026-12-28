@@ -103,6 +103,13 @@ enum ErrorCode {
   /// finish in time, and deputy stopped it.
   toolTimedOut('tool.timed_out', ExitCodes.blocked),
 
+  /// `deputy prove` or `verify --proofs` needs Lean, and `lake` isn't on
+  /// `PATH`.
+  leanNotFound('lean.not_found', ExitCodes.blocked),
+
+  /// The files given to `deputy prove` declare no law (`law1`–`law4`).
+  proveNoLaws('prove.no_laws', ExitCodes.usage),
+
   /// `verify` found no tests: no test files under `tests` from
   /// `deputy.yaml`, or test files that declare no tests.
   verifyNoTests('verify.no_tests', ExitCodes.usage),
@@ -136,6 +143,11 @@ enum ErrorCode {
   /// During triage, an agent changed a file other than
   /// `.dart_tool/deputy/triage.json`. deputy undid the changes.
   guardOutsideTriageFile('guard.outside_triage_file', ExitCodes.violation),
+
+  /// During `deputy prove`, an agent changed a file outside
+  /// `proofs/Models/`, `proofs/Proofs/`, lake's manifest and its proposals
+  /// file. deputy undid the changes.
+  guardOutsideProofs('guard.outside_proofs', ExitCodes.violation),
 
   /// An agent changed a file no agent may change: `deputy.lock`, or a test
   /// file with a locked property. deputy undid the changes.

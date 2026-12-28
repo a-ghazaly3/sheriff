@@ -12,6 +12,7 @@ import '../guard.dart';
 import '../host.dart';
 import '../output.dart';
 import '../package.dart';
+import '../prove/proofs_check.dart';
 import 'diagnostics.dart';
 import 'fix_brief.dart';
 import 'lock.dart';
@@ -53,6 +54,7 @@ class Verifier {
     this.rounds = 0,
     this.locked = const [],
     this.interrupts = const Stream.empty(),
+    this.checkProofs,
   }) : assert(
          agent == null || agent is PrintAdapter || git != null,
          'An agent runs only under the guard, which needs the git work tree.',
@@ -90,6 +92,10 @@ class Verifier {
   /// Ctrl-C and SIGTERM, passed on to [runGuarded].
   final Stream<ProcessSignal> interrupts;
 
+  /// Checks the proven laws (`--proofs`, spec §7.8) once the tests ran, or
+  /// null to leave them.
+  final Future<ProofsCheck> Function()? checkProofs;
+
   /// The compile-fix rounds so far. When [verify] throws (a guard violation,
   /// a failed agent), this still holds every round, the failed one last,
   /// so the report can list the agent's runs, cost and guard reports.
@@ -116,9 +122,12 @@ class Verifier {
     }
     try {
       outcome = await _applyLock(outcome);
+      if (checkProofs case final check?) {
+        outcome = outcome.copyWith(proofs: await check());
+      }
     } on DeputyException catch (e) {
-      // The replay failed: the new entries are written, and so is the
-      // report, before the error ends the run.
+      // The replay or the proof check failed: the new entries are written,
+      // and so is the report, before the error ends the run.
       VerifyReport(
         files: files,
         agentRounds: agentRounds,
