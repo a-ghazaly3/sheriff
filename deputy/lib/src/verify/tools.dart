@@ -228,13 +228,15 @@ class VerifyTools {
   /// With [name], only the test with that full name runs, and [seed] and
   /// [runs] set `SHERIFF_SEED` and `SHERIFF_RUNS`, overriding any the
   /// environment sets: how verify replays a locked property's failing run
-  /// (spec §10.2).
+  /// (spec §10.2). [environment] adds variables for the tests, such as
+  /// `SHERIFF_MODEL_SERVER` for the refinement check (spec §7.6).
   Future<TestRunReport> test(
     List<String> files, {
     required String rerun,
     String? name,
     String? seed,
     int? runs,
+    Map<String, String> environment = const {},
   }) async {
     final arguments = [
       'test',
@@ -257,6 +259,7 @@ class VerifyTools {
       arguments,
       timeout: timeouts.test,
       environment: {
+        ...environment,
         'SHERIFF_REPORT': 'json',
         'SHERIFF_SEED': ?seed,
         'SHERIFF_RUNS': ?runs?.toString(),
