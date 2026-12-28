@@ -79,6 +79,35 @@ void main() {
     });
   });
 
+  group('mentions', () {
+    test('finds a whole name, not one inside a longer name', () {
+      expect(
+        mentions('Theorems.discount has type', 'Theorems.discount'),
+        isTrue,
+      );
+      expect(mentions('(Theorems.discount)', 'Theorems.discount'), isTrue);
+      expect(mentions('Theorems.discount_twice', 'Theorems.discount'), isFalse);
+      expect(mentions('Theorems.discount.x', 'Theorems.discount'), isFalse);
+      expect(mentions("Theorems.discount'", 'Theorems.discount'), isFalse);
+      expect(mentions('MyTheorems.discount', 'Theorems.discount'), isFalse);
+    });
+  });
+
+  group('importsIn', () {
+    test('reads every import line, outside comments', () {
+      expect(
+        importsIn(
+          '-- import Hidden\n'
+          '/- import AlsoHidden -/\n'
+          'import Generated.Statements Models.Discount\n'
+          '  public import Proofs.Lemmas\n'
+          'theorem t : True := trivial\n',
+        ).toList(),
+        ['Generated.Statements', 'Models.Discount', 'Proofs.Lemmas'],
+      );
+    });
+  });
+
   group('the files check', () {
     late Directory package;
     late ProofsProject project;
@@ -134,6 +163,25 @@ void main() {
         'Sheriff/Prelude.lean',
         'Generated/Extra.lean',
         'lakefile.lean',
+      ]);
+    });
+
+    test('reads for banned words only the agent files the build reaches', () {
+      write('Models/Discount.lean', 'def applyDiscount := 0\n');
+      write(
+        'Proofs/DiscountNeverRaises.lean',
+        'import Proofs.Lemmas\ntheorem x : True := trivial\n',
+      );
+      write('Proofs/Lemmas.lean', 'theorem l : True := by sorry\n');
+      write('Proofs/Draft.lean', 'theorem d : True := by sorry\n');
+      final reachable = gate.reachable(expected);
+      expect(reachable, [
+        'Models/Discount.lean',
+        'Proofs/DiscountNeverRaises.lean',
+        'Proofs/Lemmas.lean',
+      ]);
+      expect(gate.checkBanned(reachable).map((g) => (g.file, g.line)), [
+        ('Proofs/Lemmas.lean', 1),
       ]);
     });
 
@@ -228,6 +276,11 @@ void main() {
     test('fails the skipKernelTC proof of 1 = 2, and leanchecker alone '
         'catches it', () async {
       write('Proofs/Evil.lean', _skipKernelTC);
+      // A proof imports it, so the build would reach it.
+      final proof = File(p.join(project.root, 'Proofs', 'DoubleNegation.lean'));
+      proof.writeAsStringSync(
+        'import Proofs.Evil\n${proof.readAsStringSync()}',
+      );
 
       final result = await gate.run(expected: expected, laws: laws);
       expect(

@@ -85,18 +85,37 @@ final class GateResult {
   /// law's files (a build that fails anywhere fails every law).
   Iterable<GateProblem> about(Law law) => problems.where(
     (problem) =>
-        problem.message.contains(law.theorem) ||
+        mentions(problem.message, law.theorem) ||
+        mentions(problem.message, law.proofTheorem) ||
         problem.file == null ||
         problem.file == moduleFileOf(law.proofModule) ||
         law.models.any((m) => problem.file == moduleFileOf(m.module)),
   );
 }
 
+/// Whether [text] names the Lean declaration [name] as a whole name, so
+/// `Theorems.discount` isn't found in `Theorems.discount_twice`.
+bool mentions(String text, String name) =>
+    RegExp("(?<![\\w.'!?])${RegExp.escape(name)}(?![\\w.'!?])").hasMatch(text);
+
 /// The module the gate builds: the theorems, and everything they import.
 const theoremsModule = 'Generated.Theorems';
 
 /// The file of a Lean module, relative to `proofs/`.
 String moduleFileOf(String module) => '${module.replaceAll('.', '/')}.lean';
+
+/// The modules the `import` lines of [source] name, outside comments.
+Iterable<String> importsIn(String source) sync* {
+  final line = RegExp(
+    r'^[ \t]*(?:(?:public|meta|private)[ \t]+)*import[ \t]+(.*)$',
+    multiLine: true,
+  );
+  for (final match in line.allMatches(stripComments(source))) {
+    for (final name in match.group(1)!.trim().split(RegExp(r'\s+'))) {
+      if (name.isNotEmpty && name != 'all') yield name;
+    }
+  }
+}
 
 /// Words no agent file may contain (spec §7.4), outside comments.
 const bannedWords = {
@@ -145,10 +164,9 @@ class Gate {
   /// Runs every check on [laws], whose fixed and generated files must equal
   /// [expected] (paths relative to `proofs/`).
   ///
-  /// [ignored] are agent files the run leaves out: the proof modules of laws
-  /// not being proven now. They aren't searched for banned words, and the
-  /// build doesn't reach them, since it builds only what
-  /// `Generated.Theorems` imports.
+  /// The banned check reads only the agent files the build reaches
+  /// ([reachable]): the build compiles nothing else, so a draft proof of a
+  /// law not checked now can't fail the others.
   ///
   /// The build, kernel and theorem checks run only when the files and banned
   /// checks pass: until then the agent's files aren't worth building, and
@@ -156,11 +174,10 @@ class Gate {
   Future<GateResult> run({
     required Map<String, String> expected,
     required List<Law> laws,
-    Set<String> ignored = const {},
   }) async {
     final problems = [
       ...checkFiles(expected),
-      ...checkBanned(ignored),
+      ...checkBanned(reachable(expected)),
       ...checkWritten(laws),
     ];
     if (problems.isNotEmpty) return GateResult(problems);
@@ -274,19 +291,34 @@ class Gate {
     return problems;
   }
 
-  /// The `banned` check over every agent file but [ignored].
-  List<GateProblem> checkBanned([Set<String> ignored = const {}]) => [
-    for (final path in project.agentFiles())
-      if (!ignored.contains(path))
-        ...bannedIn(File(p.join(project.root, path)).readAsStringSync()).map(
-          (b) => GateProblem(
-            GateCheck.banned,
-            '`${b.word}` is not allowed in the agent\'s files${_why(b.word)}.',
-            file: path,
-            line: b.line,
-          ),
+  /// The `banned` check over [files], agent files relative to `proofs/`.
+  List<GateProblem> checkBanned(Iterable<String> files) => [
+    for (final path in files)
+      ...bannedIn(File(p.join(project.root, path)).readAsStringSync()).map(
+        (b) => GateProblem(
+          GateCheck.banned,
+          '`${b.word}` is not allowed in the agent\'s files${_why(b.word)}.',
+          file: path,
+          line: b.line,
         ),
+      ),
   ];
+
+  /// The agent files the [expected] files import, directly or through each
+  /// other: what `lake build` compiles. It reads every `import` line, so it
+  /// may find more than Lean would, never less.
+  List<String> reachable(Map<String, String> expected) {
+    final found = <String>{};
+    final queue = [for (final source in expected.values) ...importsIn(source)];
+    while (queue.isNotEmpty) {
+      final path = moduleFileOf(queue.removeLast());
+      if (!agentDirectories.any((d) => path.startsWith('$d/'))) continue;
+      final file = File(p.join(project.root, path));
+      if (!file.existsSync() || !found.add(path)) continue;
+      queue.addAll(importsIn(file.readAsStringSync()));
+    }
+    return found.toList()..sort();
+  }
 
   /// Every file under `proofs/` outside `.lake/`, relative to `proofs/`.
   List<String> _files() => [

@@ -279,7 +279,7 @@ class Prover {
       for (final o in handled.outcomes) {
         (proposals[o.proposal.law] ??= []).add(o);
       }
-      if (handled.edited) parsed = await _parse();
+      parsed = handled.parsed;
       attempt = await pipeline.attempt(parsed.laws);
       final done = attempt.proven.length == parsed.laws.length;
       final runsAgent = agent != null && round <= rounds;
@@ -401,11 +401,9 @@ class Prover {
     final path = p.join(package.root, GuardPolicy.proposalsFile);
     final (:proposals, :problems) = readProposals(path);
     if (File(path).existsSync()) File(path).deleteSync();
-    final laws = {for (final law in parsed.laws) law.id: law};
     final outcomes = <ProposalOutcome>[];
-    var edited = false;
     for (final proposal in proposals) {
-      final law = laws[proposal.law];
+      final law = parsed.laws.where((l) => l.id == proposal.law).firstOrNull;
       if (law == null) {
         outcomes.add(
           ProposalOutcome(
@@ -420,10 +418,12 @@ class Prover {
         final CounterexampleProposal c => await _replay(law, c),
         final AssumptionProposal a => await _assume(law, a),
       };
-      edited |= outcome.status == 'approved';
       outcomes.add(outcome);
+      // The edit moved the lines of the laws after it: read them again
+      // before the next proposal finds its law by line.
+      if (outcome.status == 'approved') parsed = await _parse();
     }
-    return _Handled(outcomes, problems, edited: edited);
+    return _Handled(outcomes, problems, parsed);
   }
 
   Future<ProposalOutcome> _replay(Law law, CounterexampleProposal c) async {
@@ -492,12 +492,16 @@ class Prover {
         p.posix.joinAll(p.split(p.relative(f, from: package.root))),
     };
     lock.entries.removeWhere((_, entry) => relative.contains(entry.file));
+    final codeHash = treeHash(p.join(package.root, 'lib'));
+    final modelsHash = project.modelsHash();
     for (final translated in attempt.translation.laws) {
       final law = translated.law;
       if (!attempt.proven.contains(law)) continue;
       lock.prove(
         law,
         statementHash: translated.statementHash,
+        codeHash: codeHash,
+        modelsHash: modelsHash,
         evidence: attempt.refinementOf(law)!.evidence,
       );
     }
@@ -511,6 +515,19 @@ class Prover {
   ) {
     final results = <LawProof>[];
     for (final law in parsed.laws) {
+      if (attempt.rejected[law] case final problem?) {
+        results.add(
+          LawProof(
+            law: law,
+            name: law.name,
+            file: law.file,
+            line: law.line,
+            status: LawProofStatus.unsupported,
+            diagnostics: [problem],
+          ),
+        );
+        continue;
+      }
       final refinement = attempt.refinementOf(law);
       final outcomes = proposals[law.id] ?? const [];
       final status = attempt.proven.contains(law)
@@ -588,11 +605,11 @@ final class _Parsed {
 }
 
 final class _Handled {
-  const _Handled(this.outcomes, this.problems, {required this.edited});
+  const _Handled(this.outcomes, this.problems, this.parsed);
 
   final List<ProposalOutcome> outcomes;
   final List<String> problems;
 
-  /// Whether a person approved an assumption, so the laws changed.
-  final bool edited;
+  /// The laws after the approved edits.
+  final _Parsed parsed;
 }

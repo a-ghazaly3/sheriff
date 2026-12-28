@@ -13,7 +13,6 @@ import 'attempt.dart';
 import 'gate.dart';
 import 'law.dart';
 import 'lean.dart';
-import 'names.dart';
 import 'parser.dart';
 import 'project.dart';
 import 'proofs_lock.dart';
@@ -61,7 +60,8 @@ final class ProofCheck {
   /// Why the law isn't proven now, for a person.
   final String? reason;
 
-  /// Whether the refinement ran again, because a model function changed.
+  /// Whether the refinement ran again, because the package's `lib/` or the
+  /// Lean models changed.
   final bool refined;
 
   final List<GateProblem> gateProblems;
@@ -155,14 +155,17 @@ class ProofsChecker {
 
     final stale = <String, String>{};
     final current = await _currentLaws(entries, stale);
+    final translation = translate([...current.values]);
     final statementHashes = {
-      for (final t in translate([...current.values]).laws)
-        t.law.id: t.statementHash,
+      for (final t in translation.laws) t.law.id: t.statementHash,
     };
     for (final MapEntry(key: id, value: law) in [...current.entries]) {
       final entry = lock.entries[id]!;
+      final clash = translation.rejected[law];
       if (law.lawHash != entry.lawHash) {
         stale[id] = 'The law changed since it was proven.';
+      } else if (clash != null) {
+        stale[id] = clash.message;
       } else if (statementHashes[id] != entry.statementHash) {
         stale[id] =
             'Its Lean statement changed since it was proven: this deputy '
@@ -170,35 +173,48 @@ class ProofsChecker {
       }
       if (stale.containsKey(id)) current.remove(id);
     }
+    if (current.isEmpty) {
+      return ProofsCheck(
+        laws: [for (final entry in entries) _stale(entry, stale[entry.id])],
+      );
+    }
 
-    String? version;
-    ProofAttempt? attempt;
-    if (current.isNotEmpty) {
-      // elan picks the toolchain from proofs/lean-toolchain, so it comes
-      // first.
+    // elan picks the toolchain from proofs/lean-toolchain, so the fixed
+    // files come first. Everything deputy writes is put back afterwards:
+    // checking changes nothing but the lock.
+    final saved = project.snapshot();
+    try {
       project.write(const {});
-      version = await lean.version();
+      final version = await lean.version();
       log(
         'deputy: checking the proofs of ${current.length} '
         '${current.length == 1 ? 'law' : 'laws'} with $version.',
       );
-      attempt = await pipeline.attempt(
+      final codeHash = treeHash(p.join(package.root, 'lib'));
+      final modelsHash = project.modelsHash();
+      final attempt = await pipeline.attempt(
         [...current.values],
-        refine: (law) => _modelsChanged(lock.entries[law.id]!, law),
-        ignored: {
-          for (final id in stale.keys) moduleFileOf('Proofs.${upperCamel(id)}'),
+        refine: (law) {
+          final entry = lock.entries[law.id]!;
+          return entry.codeHash != codeHash ||
+              entry.modelsHash != modelsHash ||
+              _modelsChanged(entry, law);
         },
       );
-      _record(lock, attempt);
+      _record(lock, attempt, codeHash: codeHash, modelsHash: modelsHash);
+      return ProofsCheck(
+        lean: version,
+        laws: [
+          for (final entry in entries)
+            if (current[entry.id] case final law?)
+              _result(entry, law, attempt)
+            else
+              _stale(entry, stale[entry.id]),
+        ],
+      );
+    } finally {
+      project.restore(saved);
     }
-
-    return ProofsCheck(
-      lean: version,
-      laws: [
-        for (final entry in entries)
-          _result(entry, current[entry.id], stale[entry.id], attempt),
-      ],
-    );
   }
 
   /// The laws of [entries] as they are now, by id. Records in [stale] why
@@ -245,8 +261,13 @@ class ProofsChecker {
       !law.models.every((m) => entry.models.any((e) => e.matches(m)));
 
   /// Brings the lock entries of the laws the refinement passed again up to
-  /// date with the models they were checked against.
-  void _record(ProofsLock lock, ProofAttempt attempt) {
+  /// date with the code and models it checked.
+  void _record(
+    ProofsLock lock,
+    ProofAttempt attempt, {
+    required String codeHash,
+    required String modelsHash,
+  }) {
     var changed = false;
     for (final translated in attempt.translation.laws) {
       final law = translated.law;
@@ -255,6 +276,8 @@ class ProofsChecker {
       lock.prove(
         law,
         statementHash: translated.statementHash,
+        codeHash: codeHash,
+        modelsHash: modelsHash,
         evidence: refinement.evidence,
       );
       changed = true;
@@ -262,19 +285,10 @@ class ProofsChecker {
     if (changed) lock.write(project.lockFile);
   }
 
-  ProofCheck _result(
-    ProofEntry entry,
-    Law? law,
-    String? stale,
-    ProofAttempt? attempt,
-  ) {
-    if (law == null || attempt == null) {
-      return ProofCheck(
-        entry: entry,
-        status: ProofCheckStatus.stale,
-        reason: stale,
-      );
-    }
+  ProofCheck _stale(ProofEntry entry, String? reason) =>
+      ProofCheck(entry: entry, status: ProofCheckStatus.stale, reason: reason);
+
+  ProofCheck _result(ProofEntry entry, Law law, ProofAttempt attempt) {
     final refinement = attempt.refinementOf(law);
     if (!attempt.gated.contains(law)) {
       return ProofCheck(
@@ -291,9 +305,9 @@ class ProofsChecker {
         entry: entry,
         status: ProofCheckStatus.mismatch,
         reason:
-            'A model function\'s Dart source changed, and the Lean model no '
-            'longer matches it. Update the model in proofs/Models, then run '
-            '`deputy prove ${entry.file}`.',
+            'The Dart code or the Lean models changed since it was proven, '
+            'and the Lean model no longer matches the Dart code. Fix the '
+            'model in proofs/Models, then run `deputy prove ${entry.file}`.',
         refined: true,
         refinement: refinement,
       );

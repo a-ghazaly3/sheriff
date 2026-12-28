@@ -91,9 +91,18 @@ class GuardPolicy {
 
   /// While an agent models and proves laws (`deputy prove`, spec §7.7): only
   /// the Lean models and proofs, and the proposals file.
+  ///
+  /// Lake writes `proofs/lake-manifest.json` on the agent's first build of a
+  /// new project, so it may change too; the gate allows any manifest, since
+  /// the fixed lakefile requires no package.
   factory GuardPolicy.prove() => GuardPolicy(
     phase: 'prove',
-    allowed: const ['proofs/Models/', 'proofs/Proofs/', proposalsFile],
+    allowed: const [
+      'proofs/Models/',
+      'proofs/Proofs/',
+      'proofs/lake-manifest.json',
+      proposalsFile,
+    ],
     code: ErrorCode.guardOutsideProofs,
   );
 

@@ -145,8 +145,8 @@ enum ErrorCode {
   guardOutsideTriageFile('guard.outside_triage_file', ExitCodes.violation),
 
   /// During `deputy prove`, an agent changed a file outside
-  /// `proofs/Models/`, `proofs/Proofs/` and its proposals file. deputy
-  /// undid the changes.
+  /// `proofs/Models/`, `proofs/Proofs/`, lake's manifest and its proposals
+  /// file. deputy undid the changes.
   guardOutsideProofs('guard.outside_proofs', ExitCodes.violation),
 
   /// An agent changed a file no agent may change: `deputy.lock`, or a test

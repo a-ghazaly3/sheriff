@@ -60,29 +60,38 @@ final class ProofEntry {
     required this.lawHash,
     required this.statementHash,
     required this.models,
+    required this.codeHash,
+    required this.modelsHash,
     required this.toolchain,
     required this.platform,
     required this.evidence,
   });
 
-  factory ProofEntry.fromJson(String id, Map<String, Object?> json) =>
-      ProofEntry(
-        id: id,
-        file: json['file']! as String,
-        name: json['name']! as String,
-        theorem: json['theorem']! as String,
-        lawHash: json['lawHash']! as String,
-        statementHash: json['statementHash']! as String,
-        models: [
-          for (final m in json['models']! as List)
-            LockedModel.fromJson((m as Map).cast()),
-        ],
-        toolchain: json['toolchain']! as String,
-        platform: json['platform']! as String,
-        evidence: RefinementEvidence.fromJson(
-          (json['evidence']! as Map).cast(),
-        ),
-      );
+  factory ProofEntry.fromJson(String id, Map<String, Object?> json) {
+    T field<T>(String key) => switch (json[key]) {
+      final T value => value,
+      _ => throw FormatException('the entry $id has no valid `$key`'),
+    };
+    return ProofEntry(
+      id: id,
+      file: field<String>('file'),
+      name: field<String>('name'),
+      theorem: field<String>('theorem'),
+      lawHash: field<String>('lawHash'),
+      statementHash: field<String>('statementHash'),
+      models: [
+        for (final m in field<List<Object?>>('models'))
+          LockedModel.fromJson((m! as Map).cast()),
+      ],
+      codeHash: field<String>('codeHash'),
+      modelsHash: field<String>('modelsHash'),
+      toolchain: field<String>('toolchain'),
+      platform: field<String>('platform'),
+      evidence: RefinementEvidence.fromJson(
+        field<Map<String, Object?>>('evidence'),
+      ),
+    );
+  }
 
   final String id;
 
@@ -96,6 +105,13 @@ final class ProofEntry {
   final String lawHash;
   final String statementHash;
   final List<LockedModel> models;
+
+  /// [treeHash] of the package's `lib/` when refinement passed: the model
+  /// functions and everything they may call.
+  final String codeHash;
+
+  /// [ProofsProject.modelsHash] when refinement passed.
+  final String modelsHash;
 
   /// The Lean toolchain the proof was checked with.
   final String toolchain;
@@ -114,6 +130,8 @@ final class ProofEntry {
     'lawHash': lawHash,
     'statementHash': statementHash,
     'models': [for (final m in models) m.toJson()],
+    'codeHash': codeHash,
+    'modelsHash': modelsHash,
     'toolchain': toolchain,
     'platform': platform,
     'evidence': evidence.toJson(),
@@ -154,10 +172,13 @@ final class ProofsLock {
   /// The entries, by law id.
   final Map<String, ProofEntry> entries;
 
-  /// Records [law] as proven, with [statementHash] and [evidence].
+  /// Records [law] as proven, with [statementHash], the hashes of the code
+  /// and models refinement checked, and its [evidence].
   void prove(
     Law law, {
     required String statementHash,
+    required String codeHash,
+    required String modelsHash,
     required RefinementEvidence evidence,
   }) {
     entries[law.id] = ProofEntry(
@@ -168,6 +189,8 @@ final class ProofsLock {
       lawHash: law.lawHash,
       statementHash: statementHash,
       models: [for (final m in law.models) LockedModel.of(m)],
+      codeHash: codeHash,
+      modelsHash: modelsHash,
       toolchain: leanToolchain,
       platform: 'vm',
       evidence: evidence,

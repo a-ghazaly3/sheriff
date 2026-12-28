@@ -724,8 +724,9 @@ from `proofs/lean-toolchain`, which deputy pins.
   `mismatch`, with the counterexample.
 - **With `--agent`,** the gate's problems and mismatches go back to the agent
   in `.dart_tool/deputy/prove/brief-<n>.md`, for at most `rounds` rounds.
-  The guard lets the agent change only `proofs/Models/`, `proofs/Proofs/`
-  and `.dart_tool/deputy/prove/proposals.json`
+  The guard lets the agent change only `proofs/Models/`, `proofs/Proofs/`,
+  `proofs/lake-manifest.json` (which lake writes) and
+  `.dart_tool/deputy/prove/proposals.json`
   (`guard.outside_proofs`). The run needs a clean work tree outside `test/`
   and `proofs/`. `--agent print` writes the brief and stops.
 - **Proposals.** An agent that finds the law false writes a counterexample
@@ -784,8 +785,12 @@ kills the agent.
 
 Whenever deputy runs an agent (`generate`, `verify --agent`), the agent may
 change only `test/`. deputy undoes everything else and exits with 3. Under
-`deputy prove` it may change only `proofs/Models/`, `proofs/Proofs/` and
-`.dart_tool/deputy/prove/proposals.json` instead (`guard.outside_proofs`).
+`deputy prove` it may change only `proofs/Models/`, `proofs/Proofs/`,
+`proofs/lake-manifest.json` and `.dart_tool/deputy/prove/proposals.json`
+instead (`guard.outside_proofs`). The agent's `lake build` compiles its own
+Lean files, and Lean runs code while it compiles (`#eval`), before the gate
+looks at them: like `dart test` during `generate`, that runs agent-written
+code on your machine.
 
 - **Before each run,** deputy records where `HEAD` points, every ref
   (branches, tags, the stash, `refs/replace/`), git's index, git's hooks,
@@ -1022,7 +1027,7 @@ usually comes down to.
 |---|---|---|---|
 | `guard.outside_test` | 3 | While writing tests or fixing their compile errors, the agent changed files outside `test/`. deputy undid the changes, and the message lists them. | Run the command again. Make changes outside `test/` yourself, and commit them first. |
 | `guard.outside_triage_file` | 3 | During triage, the agent changed a file other than `.dart_tool/deputy/triage.json`. deputy undid the changes. Not raised in v0.1: triage is deferred. | Run the command again. |
-| `guard.outside_proofs` | 3 | During `deputy prove`, an agent changed a file outside `proofs/Models/`, `proofs/Proofs/` and `.dart_tool/deputy/prove/proposals.json`. deputy undid the changes. | Run `deputy prove` again. If the change was needed, make it yourself and commit it. |
+| `guard.outside_proofs` | 3 | During `deputy prove`, an agent changed a file outside `proofs/Models/`, `proofs/Proofs/`, `proofs/lake-manifest.json` and `.dart_tool/deputy/prove/proposals.json`. deputy undid the changes. | Run `deputy prove` again. If the change was needed, make it yourself and commit it. |
 | `guard.protected_file` | 3 | The agent changed `deputy.lock`, or a test file with a locked property. deputy undid the changes. | Run the command again. Only a person changes a locked property, through `deputy approve`. |
 | `guard.git_changed` | 3 | The agent moved `HEAD`, created, moved or deleted a ref (a branch, a tag, `refs/replace/`), or changed git's hooks, config or `info/` files, and nothing else. deputy put them back. | Run the command again. |
 | `guard.test_deleted` | 3 | In a `verify` compile-fix round, the agent deleted a test file deputy was checking. | Bring it back with the `git checkout` in the hint. |

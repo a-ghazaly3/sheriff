@@ -112,10 +112,36 @@ void main() {
     'keeps a law proven, runs the refinement again when its model '
     'function changes, and finds a model that no longer matches',
     () async {
+      // A draft proof nothing imports doesn't stop the gate, and checking
+      // puts back the generated files it wrote.
+      write('proofs/Proofs/Draft.lean', 'theorem d : 1 = 2 := by sorry\n');
+      final theorems = File(path('proofs/Generated/Theorems.lean'));
+      theorems.writeAsStringSync('${theorems.readAsStringSync()}-- mine\n');
       var result = (await check()).laws.single;
-      expect(result.status, ProofCheckStatus.proven);
+      expect(
+        result.status,
+        ProofCheckStatus.proven,
+        reason: '${result.toJson()}',
+      );
       expect(result.refined, isFalse);
       expect(result.wording, startsWith('proven for every input where'));
+      expect(theorems.readAsStringSync(), endsWith('-- mine\n'));
+
+      // A Lean model that is still proven but no longer matches the Dart
+      // code: the refinement runs again and finds it.
+      final model = File(path('proofs/Models/Discount.lean'));
+      model.writeAsStringSync(_model.replaceFirst('subtotal - discount', '0'));
+      result = (await check()).laws.single;
+      expect(result.status, ProofCheckStatus.mismatch, reason: '$logs');
+      expect(result.refined, isTrue);
+      model.writeAsStringSync(_model);
+      result = (await check()).laws.single;
+      expect(result.status, ProofCheckStatus.proven);
+      expect(
+        result.refined,
+        isFalse,
+        reason: 'a mismatch left the lock alone, so the models match it again',
+      );
 
       // The same behaviour, written differently.
       final before = lock().entries[_id]!.models.single.sourceHash;

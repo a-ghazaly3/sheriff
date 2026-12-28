@@ -18,6 +18,55 @@ void main() {
   });
   tearDown(() => package.deleteSync(recursive: true));
 
+  group('snapshot and restore', () {
+    test('put back what deputy wrote, and delete what it added', () {
+      project.write({'Generated/Theorems.lean': 'old\n'});
+      final saved = project.snapshot();
+      project.write({
+        'Generated/Theorems.lean': 'new\n',
+        'Generated/Types.lean': 'types\n',
+      });
+      File(p.join(project.root, 'Models', 'M.lean')).writeAsStringSync('m');
+
+      project.restore(saved);
+      expect(
+        File(
+          p.join(project.root, 'Generated', 'Theorems.lean'),
+        ).readAsStringSync(),
+        'old\n',
+      );
+      expect(
+        File(p.join(project.root, 'Generated', 'Types.lean')).existsSync(),
+        isFalse,
+      );
+      expect(
+        File(p.join(project.root, 'Models', 'M.lean')).existsSync(),
+        isTrue,
+        reason: 'agent files are not deputy\'s to put back',
+      );
+    });
+  });
+
+  group('treeHash', () {
+    test('changes with a file\'s content or path, and is stable', () {
+      final dir = p.join(package.path, 'lib');
+      final empty = treeHash(dir);
+      File(p.join(dir, 'a.dart'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('x');
+      final one = treeHash(dir);
+      expect(one, isNot(empty));
+      expect(treeHash(dir), one);
+      File(p.join(dir, 'a.dart')).writeAsStringSync('y');
+      expect(treeHash(dir), isNot(one));
+      File(p.join(dir, 'a.dart')).renameSync(p.join(dir, 'b.dart'));
+      final moved = treeHash(dir);
+      File(p.join(dir, 'b.dart')).writeAsStringSync('x');
+      expect(treeHash(dir), isNot(one), reason: 'the path counts');
+      expect(moved, isNot(one));
+    });
+  });
+
   group('ProofsProject.write', () {
     test('writes the fixed files, the generated ones and the agent '
         'directories', () {

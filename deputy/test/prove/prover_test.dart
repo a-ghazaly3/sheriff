@@ -248,6 +248,54 @@ void main() {
     skip: leanSkip,
     timeout: const Timeout(Duration(minutes: 15)),
   );
+
+  test(
+    'approved assumptions for two laws in one file each go into their own '
+    'law',
+    () async {
+      File(lawFile).writeAsStringSync('''
+import 'package:sheriff/sheriff.dart';
+import 'package:shop/discount.dart';
+import 'package:test/test.dart';
+
+void main() {
+  law2('discount never raises', integers(), integers(min: 0),
+      (subtotal, discount) {
+    assume(discount >= 0);
+    return applyDiscount(subtotal, discount) <= subtotal;
+  });
+
+  law2('a discount lowers the amount', integers(), integers(min: 0),
+      (subtotal, discount) {
+    assume(subtotal >= 0);
+    return applyDiscount(subtotal, discount) < subtotal;
+  });
+}
+''');
+      write('.dart_tool/deputy/prove/proposals.json', '''
+{"proposals": [
+  {"law": "discount_never_raises", "kind": "assume",
+   "condition": "subtotal >= 0", "reason": "overflow."},
+  {"law": "a_discount_lowers_the_amount", "kind": "assume",
+   "condition": "discount > 0", "reason": "no discount lowers nothing."}
+]}
+''');
+      final outcome = await prover(ask: (_) => true).prove();
+      expect(outcome.laws.expand((l) => l.proposals).map((o) => o.status), [
+        'approved',
+        'approved',
+      ]);
+      final text = File(lawFile).readAsStringSync();
+      final first = text.indexOf("law2('discount never raises'");
+      final second = text.indexOf("law2('a discount lowers the amount'");
+      final subtotal = text.indexOf('assume(subtotal >= 0);');
+      final discount = text.indexOf('assume(discount > 0);');
+      expect(subtotal, inExclusiveRange(first, second));
+      expect(discount, greaterThan(second));
+    },
+    skip: leanSkip,
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
 }
 
 /// Makes [root] a git repository with everything committed, as the guard

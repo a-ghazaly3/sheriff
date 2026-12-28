@@ -1,6 +1,6 @@
 /// A small package, `shop`, with two laws built by hand as the parser would
-/// build them (spec §7.1), and the Lean the translator would write for them
-/// (spec §7.3), for the model server and refinement tests.
+/// build them (spec §7.1), and Lean models of its functions, for the model
+/// server and refinement tests.
 library;
 
 import 'dart:io';

@@ -32,7 +32,7 @@ void main() {
     }
 
     test('translates every law, with a statement hash for each', () {
-      expect(translation.problems, isEmpty);
+      expect(translation.rejected, isEmpty);
       expect(translation.laws.map((t) => t.law.id), [
         'discount_never_raises',
         'no_promo_keeps_the_price',
@@ -52,9 +52,14 @@ void main() {
     });
 
     test('leaves out a law whose id is taken, and says which', () {
-      final result = translate([discountLaw(), discountLaw()]);
+      final second = discountLaw();
+      final result = translate([discountLaw(), second]);
       expect(result.laws, hasLength(1));
-      expect(result.problems.single.message, contains('discount_never_raises'));
+      expect(result.rejected.keys.single, same(second));
+      expect(
+        result.rejected.values.single.message,
+        contains('discount_never_raises'),
+      );
     });
   });
 

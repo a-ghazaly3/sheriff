@@ -1377,9 +1377,10 @@ agent never writes a statement.
    is deleted, then `lake build Generated.Theorems` succeeds. A stale build can keep deleted
    modules visible to the checker. It builds only the theorems and what they import (the
    `lakefile.toml` globs make every module part of the package; `roots` alone doesn't resolve the
-   imports), so a broken proof of a law outside the run doesn't block the others, and the
-   `banned` check skips those laws' proof files too. Each `error:` line becomes a problem with its
-   file and line.
+   imports), so a broken proof of a law outside the run doesn't block the others. For the same
+   reason the `banned` check reads only the agent files the build reaches: those the generated
+   files import, following every `import` line through `Models/` and `Proofs/`. Each `error:`
+   line becomes a problem with its file and line.
 4. **`kernel`.** `lake env leanchecker Sheriff Generated Models Proofs` (the prefixes the build
    built) exits 0. It replays every declaration through the kernel, which catches a theorem
    added with `debug.skipKernelTC` (spike, 2026-12-17) even past the word list.
@@ -1447,17 +1448,19 @@ deputy prove <test file>... [--agent <name>] [--rounds 3] [--json]
 ```
 
 1. **Select** the laws in the files and parse them (§7.1). Unsupported laws are reported with
-   their diagnostics and skipped.
+   their diagnostics and skipped, and so are laws the translator leaves out for a clash (§7.3).
 2. **Write** `proofs/` (§7.2) and the generated files. Fixed files are rewritten if they differ.
 3. **Rounds.** Run the gate. When it fails because of some laws' own proof files or theorems and
-   not others, run it again without them, so the rest can still be proven. When laws are left
-   and an agent is set, the agent gets the prove brief (`.dart_tool/deputy/prove/brief-<n>.md`)
-   with the gate's problems and the mismatches, and may change only `proofs/Models/` and
-   `proofs/Proofs/`, plus `.dart_tool/deputy/prove/proposals.json` (guard policy `prove`,
+   not others, run it again without them, so the rest can still be proven; afterwards the
+   project is written for every law again. When laws are left and an agent is set, the agent
+   gets the prove brief (`.dart_tool/deputy/prove/brief-<n>.md`) about every law, with the
+   gate's problems from both runs and the mismatches, and may change only `proofs/Models/` and
+   `proofs/Proofs/`, plus `proofs/lake-manifest.json` (lake writes it on a new project's first
+   build) and `.dart_tool/deputy/prove/proposals.json` (guard policy `prove`,
    `guard.outside_proofs`). Claude Code may also run `lake +<toolchain> -d proofs build` and
    `lake +<toolchain> -d proofs env lean` (elan takes the toolchain from the working directory,
-   not from `-d`, so it's named). Then the gate runs again, for at most `rounds` rounds. With `--agent print` deputy
-   writes the brief and stops. An agent may also have run `deputy prove` itself, with no
+   not from `-d`, so it's named). Then the gate runs again, for at most `rounds` rounds. With
+   `--agent print` deputy writes the brief and stops. An agent may also have run `deputy prove` itself, with no
    `--agent`, after writing the files. A run with an agent needs a clean work tree outside
    `test/` and `proofs/` (§6.1).
 4. **Proposals.** Before each attempt, deputy reads and deletes `proposals.json`:
@@ -1489,25 +1492,28 @@ problems, proposals, and for a proven law the evidence and the fixed wording (§
 `proofs/deputy.lock` is JSON, `"schema": "deputy.proofs/1"`, with one entry per proven law, keyed
 by id: `file`, `name`, `theorem`, `lawHash` (§7.1), `statementHash` (SHA-256 of the law's
 `Assume`/`Check`/`Statement` text), `models` (each model function's library, name and source hash),
+`codeHash` (SHA-256 over the package's `lib/`, every file's path and content, so a helper a model
+function calls counts), `modelsHash` (the same over `proofs/Models/`),
 `toolchain`, `platform` (`vm`: proofs model native 64-bit ints, D35), and `evidence` (§7.6).
 
 `deputy verify --proofs` runs the usual verify, then checks every lock entry, in id order (not
 only those of the test files verify ran):
 
 - the law's test file is gone, the law isn't there (renamed, removed, or outside the subset now),
-  its `lawHash` changed, or its translation's `statementHash` did: **stale**, tested or exhaustive
-  until `deputy prove` proves it again;
+  its `lawHash` changed, the translator leaves it out for a clash, or its translation's
+  `statementHash` changed: **stale**, tested or exhaustive until `deputy prove` proves it again;
 - otherwise the gate runs on the remaining laws (Lean must be installed; without it,
-  `lean.not_found`, exit 4), leaving out the proof modules of stale laws. A law it fails is
-  **gate-failed**;
-- a law that passes the gate and whose model functions' source hashes changed has its refinement
-  run again with no agent: when it passes the law stays **proven** (design §8.8) and its lock entry
-  takes the new hashes and evidence; on a mismatch it's **mismatch**, and the entry is left as it
-  was;
+  `lean.not_found`, exit 4). A law it fails is **gate-failed**;
+- a law that passes the gate and whose `codeHash`, `modelsHash` or model functions' source hashes
+  changed has its refinement run again with no agent: when it passes the law stays **proven**
+  (design §8.8) and its lock entry takes the new hashes and evidence; on a mismatch it's
+  **mismatch**, and the entry is left as it was. Changes outside `lib/`, such as a dependency's
+  new version, aren't tracked;
 - any other law that passes the gate stays **proven**, with the evidence in its entry.
 
 verify doesn't remove stale or failed entries: `deputy prove` replaces them. Without a lock, or
-with an empty one, the check runs no Lean.
+with an empty one, the check runs no Lean. It puts back every fixed and generated file it wrote,
+so it changes nothing under `proofs/` but the lock (and `.lake/`).
 
 The verify report gets a `## Proofs` section and its JSON a `proofs` field; `deputy.verify/1` gets
 `proofs`: `null` without the flag, otherwise `lean` (`lake --version`'s first line, or `null` when

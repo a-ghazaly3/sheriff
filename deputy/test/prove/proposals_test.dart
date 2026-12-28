@@ -130,7 +130,13 @@ void main() {
     test('writes and reads back its entries, sorted', () {
       final path = p.join(temp.path, 'deputy.lock');
       ProofsLock({})
-        ..prove(discountLaw(), statementHash: 's', evidence: evidence)
+        ..prove(
+          discountLaw(),
+          statementHash: 's',
+          codeHash: 'c',
+          modelsHash: 'm',
+          evidence: evidence,
+        )
         ..write(path);
       final text = File(path).readAsStringSync();
       expect(text, startsWith('{\n  "schema": "deputy.proofs/1",'));
@@ -141,6 +147,22 @@ void main() {
       expect(entry.toolchain, 'leanprover/lean4:v4.37.0');
       expect(entry.models.single.matches(applyDiscount), isTrue);
       expect(entry.evidence.randomCases, 2000);
+      expect((entry.codeHash, entry.modelsHash), ('c', 'm'));
+    });
+
+    test('names a field an entry lacks', () {
+      final path = p.join(temp.path, 'deputy.lock');
+      File(path).writeAsStringSync(
+        '{"schema": "deputy.proofs/1", "laws": {"x": {"file": "t.dart"}}}',
+      );
+      expect(
+        () => ProofsLock.read(path),
+        throwsA(
+          isA<DeputyException>()
+              .having((e) => e.code, 'code', ErrorCode.lockInvalid)
+              .having((e) => e.message, 'message', contains('`name`')),
+        ),
+      );
     });
 
     test('is empty without a file, and lock.invalid when it isn\'t one', () {

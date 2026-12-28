@@ -31,7 +31,7 @@ final class Translation {
   const Translation({
     required this.laws,
     required this.files,
-    required this.problems,
+    required this.rejected,
   });
 
   /// The laws it translated, in the order given.
@@ -44,7 +44,7 @@ final class Translation {
 
   /// The laws it left out, and why: a law whose id another law already has,
   /// or that names two enums or two model functions the same way.
-  final List<Unsupported> problems;
+  final Map<Law, Unsupported> rejected;
 }
 
 /// Translates [laws] (spec §7.3).
@@ -55,13 +55,13 @@ final class Translation {
 /// problem, so the rest still translate.
 Translation translate(List<Law> laws) {
   final accepted = <Law>[];
-  final problems = <Unsupported>[];
+  final rejected = <Law, Unsupported>{};
   final ids = <String, Law>{};
   final enums = <String, EnumType>{};
   for (final law in laws) {
     final problem = _clash(law, ids, enums);
     if (problem != null) {
-      problems.add(problem);
+      rejected[law] = problem;
       continue;
     }
     ids[law.id] = law;
@@ -80,7 +80,7 @@ Translation translate(List<Law> laws) {
       'Generated/Statements.lean': _statements(translated),
       'Generated/Theorems.lean': _theorems(accepted),
     },
-    problems: problems,
+    rejected: rejected,
   );
 }
 
