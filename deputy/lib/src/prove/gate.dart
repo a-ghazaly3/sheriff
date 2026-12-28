@@ -91,6 +91,9 @@ final class GateResult {
   );
 }
 
+/// The module the gate builds: the theorems, and everything they import.
+const theoremsModule = 'Generated.Theorems';
+
 /// The file of a Lean module, relative to `proofs/`.
 String moduleFileOf(String module) => '${module.replaceAll('.', '/')}.lean';
 
@@ -141,19 +144,25 @@ class Gate {
   /// Runs every check on [laws], whose fixed and generated files must equal
   /// [expected] (paths relative to `proofs/`).
   ///
+  /// [ignored] are agent files the run leaves out: the proof modules of laws
+  /// not being proven now. They aren't searched for banned words, and the
+  /// build doesn't reach them, since it builds only what
+  /// `Generated.Theorems` imports.
+  ///
   /// The build, kernel and theorem checks run only when the files and banned
   /// checks pass: until then the agent's files aren't worth building, and
   /// building them could run code the checks reject.
   Future<GateResult> run({
     required Map<String, String> expected,
     required List<Law> laws,
+    Set<String> ignored = const {},
   }) async {
-    final problems = [...checkFiles(expected), ...checkBanned()];
+    final problems = [...checkFiles(expected), ...checkBanned(ignored)];
     if (problems.isNotEmpty) return GateResult(problems);
 
     final buildDirectory = Directory(project.buildDirectory);
     if (buildDirectory.existsSync()) buildDirectory.deleteSync(recursive: true);
-    final build = await lean.build();
+    final build = await lean.build(theoremsModule);
     final buildOutput = '${build.stdout}${build.stderr}';
     if (build.exitCode != 0) {
       return GateResult([
@@ -223,17 +232,18 @@ class Gate {
     return problems;
   }
 
-  /// The `banned` check over every agent file.
-  List<GateProblem> checkBanned() => [
+  /// The `banned` check over every agent file but [ignored].
+  List<GateProblem> checkBanned([Set<String> ignored = const {}]) => [
     for (final path in project.agentFiles())
-      ...bannedIn(File(p.join(project.root, path)).readAsStringSync()).map(
-        (b) => GateProblem(
-          GateCheck.banned,
-          '`${b.word}` is not allowed in the agent\'s files${_why(b.word)}.',
-          file: path,
-          line: b.line,
+      if (!ignored.contains(path))
+        ...bannedIn(File(p.join(project.root, path)).readAsStringSync()).map(
+          (b) => GateProblem(
+            GateCheck.banned,
+            '`${b.word}` is not allowed in the agent\'s files${_why(b.word)}.',
+            file: path,
+            line: b.line,
+          ),
         ),
-      ),
   ];
 
   /// Every file under `proofs/` outside `.lake/`, relative to `proofs/`.
@@ -245,10 +255,13 @@ class Gate {
         p.posix.joinAll(p.split(p.relative(entity.path, from: project.root))),
   ].where((path) => !path.startsWith('.lake/')).toList()..sort();
 
-  /// The module prefixes `leanchecker` checks: those with modules built.
+  /// The module prefixes `leanchecker` checks: those the build built.
   List<String> _modulePrefixes() => [
     for (final prefix in ['Sheriff', 'Generated', ...agentDirectories])
-      if (project.leanFiles().any((f) => f.startsWith('$prefix/'))) prefix,
+      if (Directory(
+        p.join(project.buildDirectory, 'lib', 'lean', prefix),
+      ).existsSync())
+        prefix,
   ];
 
   Future<(List<GateProblem>, Map<String, List<String>>)> _checkTheorems(

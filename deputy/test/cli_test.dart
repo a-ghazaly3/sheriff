@@ -18,12 +18,6 @@ const _commands = [
   'prove',
 ];
 
-/// The commands that exist but aren't built yet, with arguments that would
-/// be valid for each.
-const _planned = {
-  'prove': ['test/sheriff/discount_test.dart'],
-};
-
 void main() {
   group('help', () {
     test('deputy alone prints the usage and exits 0', () async {
@@ -37,11 +31,11 @@ void main() {
       expect(run.stderr, isEmpty);
     });
 
-    test('prove is marked as not yet available', () async {
+    test('prove is listed with its summary', () async {
       final run = await deputy(['--help']);
       expect(
         run.stdout,
-        contains('prove      Not yet available: prove the laws in test files.'),
+        contains('prove      Prove the laws in test files with Lean.'),
       );
     });
 
@@ -76,53 +70,32 @@ void main() {
     });
   });
 
-  group('planned commands fail with command.not_implemented', () {
-    _planned.forEach((command, args) {
-      test(command, () async {
-        final run = await deputy([command, ...args, '--json']);
-        expect(run.exitCode, 64);
-        expect(run.json['command'], command);
-        expect(run.error['code'], 'command.not_implemented');
-        expect(
-          run.error['message'],
-          '`deputy $command` is not implemented yet.',
-        );
-        expect(run.error['hint'], contains('`deputy init`'));
-        expect(run.stderr, isEmpty);
-        expect(run.calls, isEmpty);
-      });
-    });
-
-    test('and print error[...] and hint lines without --json', () async {
-      final run = await deputy(['prove', 'test/sheriff/discount_test.dart']);
+  group('prove', () {
+    test('without test files is a usage error, before anything runs', () async {
+      final run = await deputy(['prove', '--json']);
       expect(run.exitCode, 64);
-      expect(run.stdout, isEmpty);
-      expect(
-        run.stderr,
-        startsWith(
-          'error[command.not_implemented]: `deputy prove` is not implemented '
-          'yet.\nhint: ',
-        ),
-      );
+      expect(run.error['code'], 'usage.invalid');
+      expect(run.error['message'], contains('deputy prove test/'));
+      expect(run.calls, isEmpty);
     });
   });
 
   group('--json', () {
     test('works before or after the command', () async {
       for (final args in [
-        ['--json', 'prove', 'test/a_test.dart'],
-        ['prove', 'test/a_test.dart', '--json'],
+        ['--json', 'prove'],
+        ['prove', '--json'],
       ]) {
         final run = await deputy(args);
         expect(run.exitCode, 64);
-        expect(run.error['code'], 'command.not_implemented');
+        expect(run.error['code'], 'usage.invalid');
       }
     });
 
     test('after -- it is an argument, not the flag', () async {
       final run = await deputy(['prove', '--', '--json']);
       expect(run.stdout, isEmpty);
-      expect(run.stderr, startsWith('error[command.not_implemented]'));
+      expect(run.stderr, startsWith('error['));
     });
   });
 
@@ -265,7 +238,7 @@ void main() {
         ], Directory.current.path);
         expect(result.exitCode, 64);
         expect(result.stdout, isEmpty);
-        expect(result.stderr, startsWith('error[command.not_implemented]: '));
+        expect(result.stderr, startsWith('error[target.not_found]: '));
         expect(result.stderr, isNot(contains('\x1B[')));
       },
       timeout: const Timeout(Duration(minutes: 2)),

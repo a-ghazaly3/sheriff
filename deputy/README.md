@@ -888,7 +888,7 @@ usually comes down to.
 | Code | Exit | When | Fix |
 |---|---|---|---|
 | `usage.invalid` | 64 | The command line was rejected: an unknown command or option, a value that isn't allowed, or arguments to a command that takes none (or the wrong number). | Run `deputy <command> --help` and fix the command line. |
-| `command.not_implemented` | 64 | The command, or one of its flags, isn't built yet: `prove` in v0.1. | Use a newer deputy, or leave the command out. |
+| `command.not_implemented` | 64 | The command, or one of its flags, isn't built yet. No command of this deputy raises it; it was `prove`'s before 0.4. | Use a newer deputy, or leave the command out. |
 | `needs.terminal` | 64 | A step needs to ask a person, and stdin or stdout isn't an interactive terminal, or `NO_COLOR` or `--json` was given. Only `approve` asks. | A person runs the command in their own terminal, without `--json`. |
 
 ### `deputy.yaml`
@@ -925,6 +925,7 @@ usually comes down to.
 | `tool.failed` | 4 | A tool deputy ran failed, e.g. `pub get --enforce-lockfile` when `pubspec.lock` doesn't match `pubspec.yaml`. The message shows what it printed. | Run the command from the message yourself, and fix what it reports. |
 | `tool.timed_out` | 4 | A tool deputy ran didn't finish in time, and deputy stopped it. For `dart test`, the message names the tests still running. | Find the test that hangs or runs long, and fix it. |
 | `lean.not_found` | 4 | `deputy prove` or `verify --proofs` needs Lean, and `lake` isn't on `PATH`. | Install Lean with elan (`brew install elan-init`, or the elan-init script), which reads the toolchain from `proofs/lean-toolchain`. |
+| `prove.no_laws` | 64 | The files given to `deputy prove` declare no law (`law1`–`law4`). | Write the property as a law (spec §7.1), or give the file that has one. |
 | `verify.no_tests` | 64 | `verify` found no tests: no `_test.dart` files under `tests` from `deputy.yaml` or in a directory given, or test files that declare no tests. | Write properties there, or `deputy generate lib/<file>.dart`. |
 
 ### Git
@@ -949,6 +950,7 @@ usually comes down to.
 |---|---|---|---|
 | `guard.outside_test` | 3 | While writing tests or fixing their compile errors, the agent changed files outside `test/`. deputy undid the changes, and the message lists them. | Run the command again. Make changes outside `test/` yourself, and commit them first. |
 | `guard.outside_triage_file` | 3 | During triage, the agent changed a file other than `.dart_tool/deputy/triage.json`. deputy undid the changes. Not raised in v0.1: triage is deferred. | Run the command again. |
+| `guard.outside_proofs` | 3 | During `deputy prove`, an agent changed a file outside `proofs/Models/`, `proofs/Proofs/` and `.dart_tool/deputy/prove/proposals.json`. deputy undid the changes. | Run `deputy prove` again. If the change was needed, make it yourself and commit it. |
 | `guard.protected_file` | 3 | The agent changed `deputy.lock`, or a test file with a locked property. deputy undid the changes. | Run the command again. Only a person changes a locked property, through `deputy approve`. |
 | `guard.git_changed` | 3 | The agent moved `HEAD`, created, moved or deleted a ref (a branch, a tag, `refs/replace/`), or changed git's hooks, config or `info/` files, and nothing else. deputy put them back. | Run the command again. |
 | `guard.test_deleted` | 3 | In a `verify` compile-fix round, the agent deleted a test file deputy was checking. | Bring it back with the `git checkout` in the hint. |

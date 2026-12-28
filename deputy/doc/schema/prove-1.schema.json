@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/a-ghazaly3/sheriff/blob/main/deputy/doc/schema/prove-1.schema.json",
+  "title": "deputy.prove/1",
+  "description": "What `deputy prove <test file>... --json` prints on stdout: each law's proof status, with the gate's problems, the refinement's mismatches and evidence, the agent's proposals and rounds (spec §7.7).",
+  "type": "object",
+  "required": ["schema", "package", "toolchain", "lean", "agent", "rounds", "roundLimit", "costUsd", "laws", "summary", "next"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "deputy.prove/1" },
+    "package": {
+      "type": "object",
+      "required": ["name", "root", "flutter"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "root": { "type": "string" },
+        "flutter": { "type": "boolean" }
+      }
+    },
+    "toolchain": {
+      "description": "The Lean toolchain proofs/ pins.",
+      "type": "string",
+      "pattern": "^leanprover/lean4:"
+    },
+    "lean": { "description": "`lake --version`'s first line.", "type": "string" },
+    "agent": { "type": ["string", "null"] },
+    "rounds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["round", "brief", "run", "guard"],
+        "additionalProperties": false,
+        "properties": {
+          "round": { "type": "integer", "minimum": 1 },
+          "brief": { "type": "string" },
+          "run": { "type": ["object", "null"] },
+          "guard": { "type": ["object", "null"] }
+        }
+      }
+    },
+    "roundLimit": { "type": "integer", "minimum": 0 },
+    "costUsd": { "type": ["number", "null"] },
+    "laws": { "type": "array", "items": { "$ref": "#/$defs/law" } },
+    "summary": {
+      "description": "How many laws ended with each status.",
+      "type": "object",
+      "required": ["proven", "unproven", "unsupported", "mismatch", "counterexample", "assumption-proposed"],
+      "additionalProperties": false,
+      "patternProperties": { "": { "type": "integer", "minimum": 0 } }
+    },
+    "next": {
+      "description": "The command to run again, or null when every law is proven.",
+      "type": ["string", "null"]
+    }
+  },
+  "$defs": {
+    "law": {
+      "type": "object",
+      "required": ["id", "name", "file", "line", "status", "theorem", "diagnostics", "gate", "mismatches", "refinementProblems", "evidence", "proposals", "wording"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "description": "The law id (spec §7.1), or null for an unsupported law.", "type": ["string", "null"] },
+        "name": { "type": "string" },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "status": { "enum": ["proven", "unproven", "unsupported", "mismatch", "counterexample", "assumption-proposed"] },
+        "theorem": { "type": ["string", "null"] },
+        "diagnostics": {
+          "description": "Why the law is outside the subset (spec §7.1).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["law", "file", "line", "column", "construct", "message"],
+            "additionalProperties": false,
+            "properties": {
+              "law": { "type": ["string", "null"] },
+              "file": { "type": "string" },
+              "line": { "type": "integer" },
+              "column": { "type": "integer" },
+              "construct": { "type": "string" },
+              "message": { "type": "string" }
+            }
+          }
+        },
+        "gate": {
+          "description": "The gate's problems with the law (spec §7.4).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["check", "file", "line", "message"],
+            "additionalProperties": false,
+            "properties": {
+              "check": { "enum": ["files", "banned", "build", "kernel", "theorems"] },
+              "file": { "type": ["string", "null"] },
+              "line": { "type": ["integer", "null"] },
+              "message": { "type": "string" }
+            }
+          }
+        },
+        "mismatches": {
+          "description": "Where Lean and the Dart code disagreed (spec §7.6).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["property", "counterexample", "message", "reproduce"],
+            "additionalProperties": false,
+            "properties": {
+              "property": { "type": "string" },
+              "counterexample": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["label", "value"],
+                  "additionalProperties": false,
+                  "properties": { "label": { "type": "string" }, "value": { "type": "string" } }
+                }
+              },
+              "message": { "type": "string" },
+              "reproduce": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "refinementProblems": { "type": "array", "items": { "type": "string" } },
+        "evidence": {
+          "description": "The refinement evidence (spec §7.6), or null when it didn't run.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["exhaustive", "random", "seeds"],
+              "additionalProperties": false,
+              "properties": {
+                "exhaustive": {
+                  "type": "object",
+                  "required": ["cases", "complete"],
+                  "additionalProperties": false,
+                  "properties": { "cases": { "type": "integer" }, "complete": { "type": "boolean" } }
+                },
+                "random": {
+                  "type": "object",
+                  "required": ["cases"],
+                  "additionalProperties": false,
+                  "properties": { "cases": { "type": "integer" } }
+                },
+                "seeds": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          ]
+        },
+        "proposals": {
+          "description": "The agent's proposals and what became of them (spec §7.7).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["law", "kind", "reason", "status", "message"],
+            "properties": {
+              "law": { "type": "string" },
+              "kind": { "enum": ["assume", "counterexample"] },
+              "condition": { "type": "string" },
+              "values": { "type": "object", "additionalProperties": { "type": "string" } },
+              "reason": { "type": "string" },
+              "status": { "enum": ["confirmed", "not-confirmed", "invalid", "approved", "declined", "pending"] },
+              "message": { "type": "string" }
+            }
+          }
+        },
+        "wording": {
+          "description": "The fixed proven wording (spec §4.3), or null when the law isn't proven.",
+          "type": ["string", "null"]
+        }
+      }
+    }
+  }
+}

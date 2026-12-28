@@ -98,7 +98,9 @@ class ProofsProject {
 }
 
 const _lakefile = '''
-# Fixed by deputy (spec §7.2). The gate checks it is unchanged.
+# Fixed by deputy (spec §7.2). The gate checks it is unchanged. The globs
+# make every module part of the package; the gate builds only
+# Generated.Theorems and what it imports: `lake build Generated.Theorems`.
 name = "proofs"
 defaultTargets = ["Proofs"]
 

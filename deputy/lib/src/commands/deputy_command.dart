@@ -86,29 +86,3 @@ abstract class DeputyCommand extends Command<int> {
     hint: 'Run `deputy $name --help` to see its options and an example.',
   );
 }
-
-/// A command from spec §6.1 that has its flags and help but isn't built yet.
-/// It fails with `command.not_implemented`.
-abstract class PlannedCommand extends DeputyCommand {
-  PlannedCommand(super.session);
-
-  @override
-  Future<CommandResult> execute() async => throw notImplemented();
-
-  /// The `command.not_implemented` error for this command.
-  DeputyException notImplemented() {
-    final working = runner!.commands.values
-        .where((c) => c is DeputyCommand && c is! PlannedCommand)
-        .map((c) => '`deputy ${c.name}`')
-        .join(', ');
-    return DeputyException(
-      ErrorCode.commandNotImplemented,
-      '`deputy $name` is not implemented yet.',
-      hint:
-          'This version of deputy runs only $working. A newer one may have '
-          '`deputy $name`: `dart pub global activate --source git '
-          'https://github.com/a-ghazaly3/sheriff.git --git-path '
-          'deputy`.',
-    );
-  }
-}

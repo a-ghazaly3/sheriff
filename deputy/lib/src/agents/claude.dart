@@ -13,7 +13,12 @@ import 'agent.dart';
 /// formatter and `deputy scan`. It prints one JSON result, which says
 /// whether the run worked and what it cost.
 class ClaudeAdapter implements AgentAdapter {
-  ClaudeAdapter(this._processes, {required this.config, required this.tool});
+  ClaudeAdapter(
+    this._processes, {
+    required this.config,
+    required this.tool,
+    this.extraTools = const [],
+  });
 
   final ProcessRunner _processes;
 
@@ -23,6 +28,10 @@ class ClaudeAdapter implements AgentAdapter {
   /// `dart`, or `flutter` for a Flutter package: the tool whose `analyze`
   /// and `test` the agent may run.
   final String tool;
+
+  /// More `--allowedTools` entries for this run, such as `lake` for
+  /// `deputy prove`.
+  final List<String> extraTools;
 
   @override
   String get name => 'claude';
@@ -50,6 +59,7 @@ class ClaudeAdapter implements AgentAdapter {
     'Bash(dart format:*)',
     // Read-only: the brief's scan result, on the agent's own targets.
     'Bash(deputy scan:*)',
+    ...extraTools,
     '--no-session-persistence',
     '--max-budget-usd',
     '${config.maxBudgetUsd}',

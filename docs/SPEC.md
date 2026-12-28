@@ -746,6 +746,7 @@ To find a property in the user's code, deputy uses the `testStart` event's `root
 | exhaustive | `held for all {N} cases: {label} = {bounds}, …` |
 | stateful tested | `held on {N} random action sequences of up to {M} steps (seed {S}). With 95% confidence, fewer than {300/N}% of generated sequences break it.` |
 | stateful exhaustive | `held in every reachable state within {M} steps ({K} states, merged by model).` |
+| proven (deputy, §7.7) | ``proven for every input where `{c1}` and `{c2}`, for a Lean model of `{f}`. The model and the translation matched the Dart code on all {X} bounded cases and {Y} random cases (VM).``, where each `{c}` is an `assume` condition's source. Without `assume` lines, `where …` is left out; without model functions, so is `, for a Lean model of …`, and it reads `The translation matched`; when an exhaust walk didn't complete, `all` is left out. |
 
 Numbers use thousands separators, and percentages use two significant figures. With 3 or fewer
 cases the bound would be 100% or more, so the confidence sentence is left out, and one case or
@@ -1369,10 +1370,14 @@ agent never writes a statement.
    elaborates with the models in scope; `deriving` on a type is allowed. `#eval` is banned
    because, with any module that imports `Lean` in scope, it runs metaprograms.
 3. **`build`.** Only when 1 and 2 pass, since building runs the agent's code: `proofs/.lake/build`
-   is deleted, then `lake build` succeeds. A stale build can keep deleted modules visible to the
-   checker. Each `error:` line becomes a problem with its file and line.
-4. **`kernel`.** `lake env leanchecker Sheriff Generated Models Proofs` (the prefixes that have
-   modules) exits 0. It replays every declaration through the kernel, which catches a theorem
+   is deleted, then `lake build Generated.Theorems` succeeds. A stale build can keep deleted
+   modules visible to the checker. It builds only the theorems and what they import (the
+   `lakefile.toml` globs make every module part of the package; `roots` alone doesn't resolve the
+   imports), so a broken proof of a law outside the run doesn't block the others, and the
+   `banned` check skips those laws' proof files too. Each `error:` line becomes a problem with its
+   file and line.
+4. **`kernel`.** `lake env leanchecker Sheriff Generated Models Proofs` (the prefixes the build
+   built) exits 0. It replays every declaration through the kernel, which catches a theorem
    added with `debug.skipKernelTC` (spike, 2026-12-17) even past the word list.
 5. **`theorems`.** `lake env lean --run Gate/Check.lean` reads one JSON line per law
    (`{"theorem": "Theorems.<id>", "statement": "Statement.<id>", "models": [...]}`), imports
@@ -1440,26 +1445,36 @@ deputy prove <test file>... [--agent <name>] [--rounds 3] [--json]
 1. **Select** the laws in the files and parse them (§7.1). Unsupported laws are reported with
    their diagnostics and skipped.
 2. **Write** `proofs/` (§7.2) and the generated files. Fixed files are rewritten if they differ.
-3. **Rounds.** Run the gate. When it fails and an agent is set, the agent gets the prove brief
-   and the gate's problems, and may change only `proofs/Models/` and `proofs/Proofs/`, plus
-   `.dart_tool/deputy/prove/proposals.json` (guard policy `prove`, §6.6). Then the gate runs
-   again, for at most `rounds` rounds. With `--agent print` deputy writes the brief and stops.
-4. **Proposals.** The agent may write `proposals.json`: `{"proposals": [{"law": "<id>", "kind":
-   "assume", "condition": "subtotal >= 0", "reason": "…"}, {"law": "<id>", "kind":
-   "counterexample", "values": {"subtotal": "-9223372036854775808", "discount": "1"}, "reason":
-   "…"}]}`. deputy runs a counterexample against the Dart law (the translation check's code,
-   on that one input) and reports whether Dart confirms it. It never accepts one on the agent's
-   word. An assumption is a Dart line: in a terminal deputy shows it and asks; on yes it inserts
-   `assume(<condition>);` after the law's last `assume` (or first in the body), formats the
-   file, translates again and goes on. Without a terminal it reports the proposal with the line
-   to add, and the law stays unproven.
-5. **Refine** (§7.6) the laws the gate passed. On a mismatch, the agent gets the counterexample
-   and may change only the Lean model; then the gate and refinement run again, within `rounds`.
-6. **Record** each proven law in `proofs/deputy.lock` (§7.8).
+3. **Rounds.** Run the gate. When it fails because of some laws' own proof files or theorems and
+   not others, run it again without them, so the rest can still be proven. When laws are left
+   and an agent is set, the agent gets the prove brief (`.dart_tool/deputy/prove/brief-<n>.md`)
+   with the gate's problems and the mismatches, and may change only `proofs/Models/` and
+   `proofs/Proofs/`, plus `.dart_tool/deputy/prove/proposals.json` (guard policy `prove`,
+   `guard.outside_proofs`). Claude Code may also run `lake -d proofs build` and `lake -d proofs
+   env lean`. Then the gate runs again, for at most `rounds` rounds. With `--agent print` deputy
+   writes the brief and stops. An agent may also have run `deputy prove` itself, with no
+   `--agent`, after writing the files. A run with an agent needs a clean work tree outside
+   `test/` and `proofs/` (§6.1).
+4. **Proposals.** Before each attempt, deputy reads and deletes `proposals.json`:
+   `{"proposals": [{"law": "<id>", "kind": "assume", "condition": "subtotal >= 0", "reason":
+   "…"}, {"law": "<id>", "kind": "counterexample", "values": {"subtotal":
+   "-9223372036854775808", "discount": "1"}, "reason": "…"}]}`. A counterexample is replayed
+   against the Dart law (§7.6) and reported `confirmed`, `not-confirmed` or `invalid`. It is
+   never accepted on the agent's word. An assumption must be one Dart expression. In a terminal
+   deputy shows it and asks; on yes it inserts `assume(<condition>);` after the law's last
+   `assume` (or first in the body; an expression body becomes a block), formats the file,
+   parses and translates again, and goes on. Without a terminal it reports it `pending`, with the
+   line to add, and the law stays unproven.
+5. **Refine** (§7.6) the laws the gate passed, after `lake build server`. On a mismatch, the
+   agent gets the counterexample and may change only the Lean model; then the gate and
+   refinement run again, within `rounds`.
+6. **Record** each proven law in `proofs/deputy.lock` (§7.8), and drop the entries of laws in
+   the given files that aren't proven now.
 
-Exit codes: 0 when every selected law is proven; 1 when one isn't (unproven, a refinement or
-translation mismatch, a confirmed counterexample); 3 for a guard violation; 4 when Lean is missing
-(`lean.not_found`) or a tool fails. `--json` prints `deputy.prove/1`: the package, the toolchain,
+Exit codes: 0 when every selected law is proven; 1 when one isn't (unsupported, unproven, a
+refinement or translation mismatch, a confirmed counterexample, a pending assumption); 3 for a
+guard violation; 4 when Lean is missing (`lean.not_found`) or a tool fails; 64 for no test file,
+or files with no law (`prove.no_laws`). `--json` prints `deputy.prove/1`: the package, the toolchain,
 the agent runs, and per law its id, name, file, line, status (`proven`, `unproven`,
 `unsupported`, `mismatch`, `counterexample`, `assumption-proposed`), the diagnostics or gate
 problems, proposals, and for a proven law the evidence and the fixed wording (§4.3).

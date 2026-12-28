@@ -50,8 +50,6 @@ final _scenarios = <String, Future<Run> Function()>{
       dir,
     );
   },
-  'error-command-not-implemented': () =>
-      deputy(['prove', 'test/sheriff/discount_test.dart', '--json']),
   'error-usage-invalid': () => deputy(['init', '--bogus', '--json']),
   'error-needs-terminal': () => deputy(['approve', 'abc123', '--json']),
   'error-config-unknown-key': () async {
